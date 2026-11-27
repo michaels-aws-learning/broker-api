@@ -1,43 +1,28 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using AlpacaLambda.Alpaca;
+using Microsoft.AspNetCore.Mvc;
 
-// For more information on enabling Web API for empty projects, visit https://go.microsoft.com/fwlink/?LinkID=397860
+namespace AlpacaLambda.Controllers;
 
-namespace AlpacaLambda.Controllers
+/// <summary>Accounts, account activities, options approvals, agreements and IRA.</summary>
+public sealed class AccountsController(IAlpacaBrokerClient client, ILogger<AccountsController> logger)
+    : BrokerControllerBase(client, logger)
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class AccountsController : ControllerBase
-    {
-        // GET: api/<AccountsController>
-        [HttpGet]
-        public IEnumerable<string> Get()
-        {
-            return new string[] { "value1", "value2" };
-        }
+    [HttpGet("v1/accounts")] public Task<IActionResult> ListAccounts() => Forward();
+    [HttpPost("v1/accounts")] public Task<IActionResult> CreateAccount() => Forward();
+    [HttpGet("v1/accounts/{account_id}")] public Task<IActionResult> GetAccount() => Forward();
+    [HttpPatch("v1/accounts/{account_id}")] public Task<IActionResult> UpdateAccount() => Forward();
+    [HttpPost("v1/accounts/{account_id}/actions/close")] public Task<IActionResult> CloseAccount() => Forward();
 
-        // GET api/<AccountsController>/5
-        [HttpGet("{id}")]
-        public string Get(int id)
-        {
-            return "value";
-        }
+    [HttpGet("v1/trading/accounts/{account_id}/account")] public Task<IActionResult> GetTradingAccount() => Forward();
 
-        // POST api/<AccountsController>
-        [HttpPost]
-        public void Post([FromBody] string value)
-        {
-        }
+    [HttpGet("v1/accounts/activities")] public Task<IActionResult> ListActivities() => Forward();
+    [HttpGet("v1/accounts/activities/{activity_type}")] public Task<IActionResult> ListActivitiesByType() => Forward();
+    [HttpGet("v2beta1/accounts/{account_id}/events/activities/{event_id}")] public Task<IActionResult> GetActivityEvent() => Forward();
 
-        // PUT api/<AccountsController>/5
-        [HttpPut("{id}")]
-        public void Put(int id, [FromBody] string value)
-        {
-        }
+    [HttpGet("v1/accounts/options/approvals")] public Task<IActionResult> ListOptionsApprovals() => Forward();
+    [HttpPost("v1/accounts/{account_id}/options/approval")] public Task<IActionResult> RequestOptionsApproval() => Forward();
 
-        // DELETE api/<AccountsController>/5
-        [HttpDelete("{id}")]
-        public void Delete(int id)
-        {
-        }
-    }
+    [HttpPost("v1/agreements")] public Task<IActionResult> CreateAgreement() => Forward();
+
+    [HttpGet("v1/accounts/ira_excess_contributions")] public Task<IActionResult> ListIraExcessContributions() => Forward();
 }

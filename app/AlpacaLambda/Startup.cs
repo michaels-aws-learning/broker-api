@@ -1,3 +1,5 @@
+using AlpacaLambda.Alpaca;
+
 namespace AlpacaLambda;
 
 public class Startup
@@ -13,6 +15,8 @@ public class Startup
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddControllers();
+        services.AddProblemDetails();
+        services.AddAlpacaBroker(Configuration);
     }
 
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline

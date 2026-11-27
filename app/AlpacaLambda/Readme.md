@@ -1,3 +1,55 @@
+# Alpaca Broker API service
+
+This Lambda exposes the [Alpaca Broker API](https://docs.alpaca.markets/reference/broker-api) to our apps.
+Every Broker API operation is available at `/api` + the Alpaca path, for example:
+
+| This service | Alpaca |
+|---|---|
+| `POST /api/v1/accounts` | `POST /v1/accounts` |
+| `GET /api/v1/trading/accounts/{account_id}/orders?status=all` | `GET /v1/trading/accounts/{account_id}/orders?status=all` |
+| `POST /api/v1/accounts/{account_id}/transfers` | `POST /v1/accounts/{account_id}/transfers` |
+
+Request and response bodies, query strings, status codes and errors are Alpaca's own, so the
+[Alpaca reference](https://docs.alpaca.markets/reference/broker-api) is the contract. The
+`Idempotency-Key` request header is forwarded, and so are the `Location`, `X-Request-ID` and rate-limit
+response headers.
+
+### How it works
+
+* `Controllers/BrokerControllerBase.cs` forwards the request to Alpaca and returns the response unchanged.
+  Every route is declared on purpose in a controller (Accounts, Trading, Funding, Journals, ...). That list is
+  an allowlist: anything not declared returns 404.
+* Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
+* `Alpaca/` holds the typed `HttpClient`, which signs each request with HTTP Basic auth (API key and secret).
+  Redirects are not followed: document downloads return Alpaca's 301 to a presigned URL.
+* `AlpacaLambda.Tests/BrokerApiOperations.txt` lists every operation in Alpaca's OpenAPI spec (v1.1.1).
+  `BrokerRouteCoverageTests` fails if a route is missing, a route is extra, or a route has no authorization.
+  When Alpaca adds endpoints, update that file from https://docs.alpaca.markets/openapi/broker-api.json and
+  add the routes.
+
+### Configuration (`AlpacaBroker` section)
+
+| Key | Default | Notes |
+|---|---|---|
+| `BaseUrl` | `https://broker-api.sandbox.alpaca.markets` | Production: `https://broker-api.alpaca.markets` |
+| `SecretName` | `AlpacaBrokerSecrets` | Secrets Manager secret JSON: `{ "ApiKey": "...", "ApiSecret": "..." }` |
+| `ApiKey` / `ApiSecret` | none | Takes priority over the secret. Use for local dev via user-secrets or env vars `AlpacaBroker__ApiKey` / `AlpacaBroker__ApiSecret` |
+| `Region` | `us-east-1` | Secrets Manager region |
+| `TimeoutSeconds` | `25` | Kept below the 29s API Gateway limit |
+
+### Not exposed
+
+* **SSE event streams** (`/v1/events/*`, `/v2/events/*`, `/v2beta1/events/*`). These are long-lived streams,
+  and API Gateway with Lambda buffers responses and times out after 29s. Consume them from a long-running
+  worker (for example ECS/Fargate) and publish what we need (for example over Redis pub/sub or to a queue).
+* The Market Data API (`data.alpaca.markets`) is a separate host and is not proxied.
+
+### API Gateway notes
+
+* `GET /api/v1beta1/logos/{symbol}` returns an image. Enable binary media types (`image/*`) on the API to serve it.
+
+---
+
 # ASP.NET Core Web API Serverless Application
 
 This project shows how to run an ASP.NET Core Web API project as an AWS Lambda exposed through Amazon API Gateway. The NuGet package [Amazon.Lambda.AspNetCoreServer](https://www.nuget.org/packages/Amazon.Lambda.AspNetCoreServer) contains a Lambda function that is used to translate requests from API Gateway into the ASP.NET Core framework and then the responses from ASP.NET Core back to API Gateway.
