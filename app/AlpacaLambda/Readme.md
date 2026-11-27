@@ -35,7 +35,9 @@ Alpaca's request and response schemas and examples, `/api` paths, and bearer aut
 * **Postman:** Import → select the file → "Generate collection from imported APIs". Set the `baseUrl`
   collection variable (local default `https://localhost:59033`, or the API Gateway URL including the stage) and
   put your token in the collection's Authorization tab (Bearer Token).
-* **Docs UI:** load the file in Swagger UI 5+, Redoc or Scalar.
+* **Swagger UI:** run the app locally (`dotnet run` in `AlpacaLambda`, or F5 in Visual Studio) and open
+  https://localhost:59033/swagger. Only available in the Development environment. The file also works in
+  Redoc, Scalar or any Swagger UI 5+.
 * **Regenerate** after Alpaca updates their spec:
   ```
   curl -o broker-api.json https://docs.alpaca.markets/openapi/broker-api.json

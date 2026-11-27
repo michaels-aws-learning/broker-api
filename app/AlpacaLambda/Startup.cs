@@ -25,6 +25,21 @@ public class Startup
         if (env.IsDevelopment())
         {
             app.UseDeveloperExceptionPage();
+
+            // API docs: Swagger UI at /swagger over docs/broker-api.openapi.json (Development only).
+            app.Map("/swagger/broker-api.openapi.json", docs => docs.Run(context =>
+            {
+                context.Response.ContentType = "application/json";
+                return context.Response.SendFileAsync(
+                    Path.Combine(AppContext.BaseDirectory, "openapi", "broker-api.openapi.json"));
+            }));
+            app.UseSwaggerUI(options =>
+            {
+                options.SwaggerEndpoint("/swagger/broker-api.openapi.json", "Broker API");
+                options.DocumentTitle = "Broker API";
+                options.DocExpansion(Swashbuckle.AspNetCore.SwaggerUI.DocExpansion.None);
+                options.EnableTryItOutByDefault();
+            });
         }
 
         app.UseHttpsRedirection();

@@ -29,6 +29,11 @@
 	  </PackageReference>
 	  <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
 	  <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
+	  <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Served by Swagger UI at /swagger in Development (see Startup). -->
+    <Content Include="..\docs\broker-api.openapi.json" Link="openapi\broker-api.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="ApiHandler\" />
