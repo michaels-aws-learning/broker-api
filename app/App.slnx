@@ -1,2 +1,4 @@
 <Solution>
+  <Project Path="AlpacaLambda.Tests/AlpacaLambda.Tests.csproj" />
+  <Project Path="AlpacaLambda/AlpacaLambda.csproj" />
 </Solution>
