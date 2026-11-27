@@ -27,6 +27,22 @@ response headers.
   When Alpaca adds endpoints, update that file from https://docs.alpaca.markets/openapi/broker-api.json and
   add the routes.
 
+### API documentation / Postman
+
+`docs/broker-api.openapi.json` is an OpenAPI 3.1 document for this service: all 153 operations, with
+Alpaca's request and response schemas and examples, `/api` paths, and bearer auth.
+
+* **Postman:** Import → select the file → "Generate collection from imported APIs". Set the `baseUrl`
+  collection variable (local default `https://localhost:59033`, or the API Gateway URL including the stage) and
+  put your token in the collection's Authorization tab (Bearer Token).
+* **Docs UI:** load the file in Swagger UI 5+, Redoc or Scalar.
+* **Regenerate** after Alpaca updates their spec:
+  ```
+  curl -o broker-api.json https://docs.alpaca.markets/openapi/broker-api.json
+  cd docs && dotnet run gen-openapi.cs -- ../broker-api.json broker-api.openapi.json
+  ```
+  Then update `AlpacaLambda.Tests/BrokerApiOperations.txt` and the controllers for any new operations.
+
 ### Configuration (`AlpacaBroker` section)
 
 | Key | Default | Notes |
