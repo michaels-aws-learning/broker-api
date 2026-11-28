@@ -84,7 +84,7 @@ jobs:
             - name: Verify Artifacts Layout
               run: |
                   echo "Verifying publish directory..."
-                  ls -R app/AccountsLambda/bin/Release/net8.0/linux-x64/publish/
+                  ls -R app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
 
             - name: Configure AWS Credentials (OIDC)
               uses: aws-actions/configure-aws-credentials@v4
