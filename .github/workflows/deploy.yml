@@ -14,23 +14,23 @@ jobs:
               uses: actions/checkout@v4
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@v3
+              uses: actions/setup-dotnet@v4
               with:
-                  dotnet-version: "8.x"
+                  dotnet-version: "10.x"
 
-            # --- Build and Publish the Lambda (.NET 8) ---
+            # --- Build and Publish the Lambda (.NET 10) ---
             - name: Restore and Build AlpacaLambda
               run: |
                   cd app/AlpacaLambda
                   dotnet restore
                   dotnet publish -c Release -r linux-x64 --self-contained false \
-                    -p:PublishReadyToRun=false -o bin/Release/net8.0/linux-x64/publish
+                    -p:PublishReadyToRun=false -o bin/Release/net10.0/linux-x64/publish
 
             - name: Upload Lambda Publish Artifacts
               uses: actions/upload-artifact@v4
               with:
                   name: alpaca-lambda-publish
-                  path: app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
+                  path: app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
 
             # --- Build Infra (CDK) ---
             - name: Restore & Build Infra
@@ -73,7 +73,7 @@ jobs:
               uses: actions/download-artifact@v4
               with:
                   name: alpaca-lambda-publish
-                  path: app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
+                  path: app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
 
             - name: Download Infra Build Artifacts
               uses: actions/download-artifact@v4
@@ -84,7 +84,7 @@ jobs:
             - name: Verify Artifacts Layout
               run: |
                   echo "Verifying publish directory..."
-                  ls -R app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
+                  ls -R app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
 
             - name: Configure AWS Credentials (OIDC)
               uses: aws-actions/configure-aws-credentials@v4

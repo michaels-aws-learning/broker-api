@@ -20,6 +20,17 @@ public class Startup
         services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblem.Customize);
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddAlpacaBroker(Configuration);
+
+        // CORS for the real (proxied) responses. API Gateway only answers the OPTIONS preflight;
+        // every other response comes from here, so the browser needs the headers on these too.
+        // CORS_ORIGINS is a comma-separated list set by the CDK stack (e.g. "https://app.wsmonday.com").
+        var corsOrigins = (Configuration["CORS_ORIGINS"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        services.AddCors(options => options.AddDefaultPolicy(policy => policy
+            .WithOrigins(corsOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials()));
     }
 
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline
@@ -52,6 +63,8 @@ public class Startup
         app.UseHttpsRedirection();
 
         app.UseRouting();
+
+        app.UseCors();
 
         app.UseAuthorization();
 

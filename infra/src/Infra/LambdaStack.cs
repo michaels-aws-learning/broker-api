@@ -19,7 +19,7 @@ namespace Infra
                 Path = "alpaca",
                 TimeoutDuration = 60,
                 MemorySize = 512,
-                CodeLocation = "../app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish",
+                CodeLocation = "../app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish",
                 Handler = $"AlpacaLambda::AlpacaLambda.LambdaEntryPoint::FunctionHandlerAsync",
                 EnvironmentVariables = envVars,
                 TriggerType = LambdaTriggerType.Api,
@@ -29,7 +29,7 @@ namespace Infra
             lambda.Function = new Amazon.CDK.AWS.Lambda.Function(this, id: $"{lambda.StackName}Lambda", new Amazon.CDK.AWS.Lambda.FunctionProps
             {
                 FunctionName = lambda.StackName,
-                Runtime = Runtime.DOTNET_8,
+                Runtime = Runtime.DOTNET_10,
                 Code = Code.FromAsset(lambda.CodeLocation),
                 Handler = lambda.Handler,
                 Timeout = Duration.Seconds(lambda.TimeoutDuration),
@@ -73,14 +73,23 @@ namespace Infra
                 }
             }));
 
+            // Browsers reject "*" when credentials are allowed, so CORS needs the explicit origin list.
+            // CORS_ORIGINS comes from the corsOrigins CDK context (comma-separated).
+            envVars.TryGetValue("CORS_ORIGINS", out var corsOriginsValue);
+            var corsOrigins = (corsOriginsValue ?? "")
+                .Split(',', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);
+            if (corsOrigins.Length == 0)
+                throw new System.Exception("[CDK] corsOrigins context is required (comma-separated list of allowed origins).");
+
             var api = new LambdaRestApi(this, $"{lambda.StackName}ApiEndpoint", new LambdaRestApiProps
             {
                 Handler = lambda.Function,
                 Deploy = true,
+                // Stage matches the environment: https://{id}.execute-api.{region}.amazonaws.com/{dev|prod}/...
+                DeployOptions = new StageOptions { StageName = envName },
                 DefaultCorsPreflightOptions = new CorsOptions
                 {
-                    // Explicit origin because AllowCredentials is true
-                    AllowOrigins = new[] { "*" },
+                    AllowOrigins = corsOrigins,
                     AllowMethods = new[] { "GET", "POST", "PUT", "DELETE", "OPTIONS" },
                     AllowHeaders = new[]
                     {
@@ -90,10 +99,14 @@ namespace Infra
                 }
             });
 
-            // Ensure 4XX/5XX include CORS
+            // Ensure API Gateway's own 4XX/5XX errors (e.g. Forbidden, throttling, Lambda failures) include CORS,
+            // otherwise the browser hides the real error behind a CORS failure.
+            // Gateway responses can't pick from a list, so: one origin -> send it; several -> echo the caller's
+            // Origin (these responses only ever carry API Gateway's generic error message).
             var headers = new Dictionary<string, string>
             {
-                //["Access-Control-Allow-Origin"] = $"'{feOrigin}'",
+                ["Access-Control-Allow-Origin"] = corsOrigins.Length == 1 ? $"'{corsOrigins[0]}'" : "method.request.header.Origin",
+                ["Vary"] = "'Origin'",
                 ["Access-Control-Allow-Headers"] = "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token'",
                 ["Access-Control-Allow-Methods"] = "'GET,POST,PUT,DELETE,OPTIONS'",
                 ["Access-Control-Allow-Credentials"] = "'true'"
