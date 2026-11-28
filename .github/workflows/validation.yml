@@ -68,27 +68,27 @@ jobs:
                       --results-directory TestResults
                   done
 
-            # --- Generate Coverage Report ---
-            - name: Generate Code Coverage Report
-              run: |
-                  echo "Generating coverage report..."
-                  reportgenerator \
-                    -reports:"TestResults/**/coverage.cobertura.xml" \
-                    -targetdir:"coverage-report" \
-                    -reporttypes:Html
+            # # --- Generate Coverage Report ---
+            # - name: Generate Code Coverage Report
+            #   run: |
+            #       echo "Generating coverage report..."
+            #       reportgenerator \
+            #         -reports:"TestResults/**/coverage.cobertura.xml" \
+            #         -targetdir:"coverage-report" \
+            #         -reporttypes:Html
 
-            # --- Upload Test Results (even if failed) ---
-            - name: Upload Test Results
-              if: always()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: dotnet-test-results
-                  path: ./TestResults
+            # # --- Upload Test Results (even if failed) ---
+            # - name: Upload Test Results
+            #   if: always()
+            #   uses: actions/upload-artifact@v4
+            #   with:
+            #       name: dotnet-test-results
+            #       path: ./TestResults
 
-            # --- Upload Coverage Report ---
-            - name: Upload Coverage Report
-              if: always()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: coverage-report
-                  path: ./coverage-report
+            # # --- Upload Coverage Report ---
+            # - name: Upload Coverage Report
+            #   if: always()
+            #   uses: actions/upload-artifact@v4
+            #   with:
+            #       name: coverage-report
+            #       path: ./coverage-report
