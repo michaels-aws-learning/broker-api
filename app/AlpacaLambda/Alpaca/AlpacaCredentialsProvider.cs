@@ -40,9 +40,9 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
                 return _cached;
 
             AlpacaBrokerSecrets secrets;
-            if (!string.IsNullOrWhiteSpace(_options.ApiKey) && !string.IsNullOrWhiteSpace(_options.ApiSecret))
+            if (!string.IsNullOrWhiteSpace(_options.ClientId) && !string.IsNullOrWhiteSpace(_options.ClientSecret))
             {
-                secrets = new AlpacaBrokerSecrets { ClientId = _options.ApiKey!, ClientSecret = _options.ApiSecret! };
+                secrets = new AlpacaBrokerSecrets { ClientId = _options.ClientId!, ClientSecret = _options.ClientSecret! };
             }
             else if (!string.IsNullOrWhiteSpace(_options.SecretName))
             {
@@ -62,10 +62,10 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
             else
             {
                 _logger.LogError(
-                    "Alpaca Broker credentials are not configured: neither {Section}:ApiKey/ApiSecret nor {Section}:SecretName is set",
+                    "Alpaca Broker credentials are not configured: neither {Section}:ClientId/ClientSecret nor {Section}:SecretName is set",
                     AlpacaBrokerOptions.SectionName, AlpacaBrokerOptions.SectionName);
                 throw new BrokerConfigurationException(
-                    $"Alpaca Broker credentials are not configured. Set {AlpacaBrokerOptions.SectionName}:ApiKey/ApiSecret " +
+                    $"Alpaca Broker credentials are not configured. Set {AlpacaBrokerOptions.SectionName}:ClientId/ClientSecret " +
                     $"or {AlpacaBrokerOptions.SectionName}:SecretName.");
             }
 
@@ -73,10 +73,10 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
             {
                 // Log which field is missing, never the values themselves.
                 _logger.LogError(
-                    "Alpaca Broker credentials are incomplete (source: {Source}). ApiKey present: {HasApiKey}, ApiSecret present: {HasApiSecret}",
-                    string.IsNullOrWhiteSpace(_options.ApiKey) ? $"secret {_options.SecretName}" : "configuration",
+                    "Alpaca Broker credentials are incomplete (source: {Source}). ClientId present: {HasClientId}, ClientSecret present: {HasClientSecret}",
+                    string.IsNullOrWhiteSpace(_options.ClientId) ? $"secret {_options.SecretName}" : "configuration",
                     !string.IsNullOrWhiteSpace(secrets?.ClientId), !string.IsNullOrWhiteSpace(secrets?.ClientSecret));
-                throw new BrokerConfigurationException("Alpaca Broker credentials secret is missing ApiKey or ApiSecret.");
+                throw new BrokerConfigurationException("Alpaca Broker credentials secret is missing ClientId or ClientSecret.");
             }
 
             _cached = secrets;
