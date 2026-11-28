@@ -15,11 +15,11 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAuthorizationFilter
 {
     // ---- configure these per environment ----
     public string Authority { get; init; } =
-        Environment.GetEnvironmentVariable("AUTHORITY") ?? "https://auth-dev.mallient.com/";
+        Environment.GetEnvironmentVariable("AUTHORITY") ?? "https://auth-dev.wsmonday.com/";
 
     // Use env-var so dev/prod can differ cleanly
     public string? ApiAudience { get; init; } =
-        Environment.GetEnvironmentVariable("API_AUDIENCE") ?? "https://api.mallient.com";
+        Environment.GetEnvironmentVariable("API_AUDIENCE") ?? "https://api.wsmonday.com";
 
     // Optional: if you also want to accept another audience (e.g., legacy)
     //public string? ClientIdAudience { get; init; } = Environment.GetEnvironmentVariable("AUDIENCE");
