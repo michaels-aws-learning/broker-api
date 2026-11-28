@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using AlpacaLambda.Alpaca;
 using AlpacaLambda.Controllers;
+using AlpacaLambda.Errors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
@@ -93,18 +94,88 @@ public class BrokerForwardingTests
         Assert.Equal("{\"id\":\"o1\"}", body);
     }
 
-    [Fact]
-    public async Task PassesThroughUpstreamErrorsUnchanged()
+    private static async Task<ProblemDetails> InvokeForProblem(FakeBrokerClient client)
     {
-        var client = new FakeBrokerClient(() => new HttpResponseMessage((HttpStatusCode)422)
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Path = "/api/v1/trading/accounts/abc/orders";
+        var controller = new TradingController(client, NullLogger<TradingController>.Instance)
         {
-            Content = new StringContent("{\"code\":42210000,\"message\":\"qty is required\"}", Encoding.UTF8, "application/json")
+            ControllerContext = new ControllerContext { HttpContext = http }
+        };
+
+        var result = Assert.IsType<ObjectResult>(await controller.CreateOrder());
+        var problem = Assert.IsAssignableFrom<ProblemDetails>(result.Value);
+        Assert.Equal(result.StatusCode, problem.Status);
+        Assert.Contains("application/problem+json", result.ContentTypes);
+        return problem;
+    }
+
+    private static HttpResponseMessage AlpacaError(int status, string body)
+    {
+        var r = new HttpResponseMessage((HttpStatusCode)status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        r.Headers.Add("X-Request-ID", "alpaca-req-1");
+        return r;
+    }
+
+    [Fact]
+    public async Task UpstreamClientErrorBecomesGenericProblemWithBrokerCode()
+    {
+        var client = new FakeBrokerClient(() => AlpacaError(422, "{\"code\":42210000,\"message\":\"qty is required\"}"));
+
+        var problem = await InvokeForProblem(client);
+
+        Assert.Equal(422, problem.Status);
+        Assert.Equal(ErrorCodes.Message(ErrorCodes.ValidationFailed), problem.Detail);
+        Assert.Equal("validation_failed", problem.Extensions["errorCode"]);
+        Assert.Equal(42210000L, problem.Extensions["brokerCode"]);
+        Assert.False(problem.Extensions.ContainsKey("brokerRequestId"));
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(503)]
+    [InlineData(401)] // our broker credentials rejected - not the caller's fault
+    [InlineData(403)]
+    public async Task UpstreamServerOrAuthErrorBecomesGeneric502(int upstreamStatus)
+    {
+        var client = new FakeBrokerClient(() => AlpacaError(upstreamStatus, "{\"code\":50010000,\"message\":\"internal db failure\"}"));
+
+        var problem = await InvokeForProblem(client);
+
+        Assert.Equal(502, problem.Status);
+        Assert.Equal("upstream_error", problem.Extensions["errorCode"]);
+        Assert.Equal(ErrorCodes.Message(ErrorCodes.UpstreamError), problem.Detail);
+        Assert.False(problem.Extensions.ContainsKey("brokerCode"));
+    }
+
+    [Fact]
+    public async Task UpstreamErrorWithNonJsonBodyStillBecomesProblem()
+    {
+        var client = new FakeBrokerClient(() => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("<html>not found</html>", Encoding.UTF8, "text/html")
         });
 
-        var (response, body) = await Invoke(client, "POST", "/api/v1/trading/accounts/abc/orders", body: "{}");
+        var problem = await InvokeForProblem(client);
 
-        Assert.Equal(422, response.StatusCode);
-        Assert.Contains("qty is required", body);
+        Assert.Equal(404, problem.Status);
+        Assert.Equal("not_found", problem.Extensions["errorCode"]);
+        Assert.False(string.IsNullOrEmpty(problem.Detail));
+    }
+
+    [Fact]
+    public async Task UpstreamTimeoutReturns504()
+    {
+        var client = new FakeBrokerClient(() => throw new TaskCanceledException("timeout"));
+
+        var problem = await InvokeForProblem(client);
+
+        Assert.Equal(504, problem.Status);
+        Assert.Equal("upstream_timeout", problem.Extensions["errorCode"]);
     }
 
     [Fact]

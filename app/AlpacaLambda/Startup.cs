@@ -1,4 +1,5 @@
 using AlpacaLambda.Alpaca;
+using AlpacaLambda.Errors;
 
 namespace AlpacaLambda;
 
@@ -15,17 +16,23 @@ public class Startup
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddControllers();
-        services.AddProblemDetails();
+        // Every error response (ours, framework 404s/validation, unhandled exceptions) uses one problem-details shape.
+        services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblem.Customize);
+        services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddAlpacaBroker(Configuration);
     }
 
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
     {
+        // Log unhandled exceptions and return a problem response instead of an HTML/empty error page.
+        // (In Development the exception text is included in "detail".)
+        app.UseExceptionHandler();
+        // Give body-less error statuses (unknown route -> 404, wrong verb -> 405) a problem body too.
+        app.UseStatusCodePages();
+
         if (env.IsDevelopment())
         {
-            app.UseDeveloperExceptionPage();
-
             // API docs: Swagger UI at /swagger over docs/broker-api.openapi.json (Development only).
             app.Map("/swagger/broker-api.openapi.json", docs => docs.Run(context =>
             {

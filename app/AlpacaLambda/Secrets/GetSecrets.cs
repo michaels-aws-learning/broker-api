@@ -8,7 +8,7 @@ namespace AccountsLambda.Secrets
     {
         public async Task<T> GetSecret(string secretName, string region)
         {
-            IAmazonSecretsManager client = new AmazonSecretsManagerClient(RegionEndpoint.GetBySystemName(region));
+            using IAmazonSecretsManager client = new AmazonSecretsManagerClient(RegionEndpoint.GetBySystemName(region));
             GetSecretValueRequest request = new GetSecretValueRequest
             {
                 SecretId = secretName,
@@ -18,9 +18,14 @@ namespace AccountsLambda.Secrets
             var response = await client.GetSecretValueAsync(request);
 
             string secret = response.SecretString;
-            var dbSecret = Newtonsoft.Json.JsonConvert.DeserializeObject<T>(secret);
+            if (string.IsNullOrWhiteSpace(secret))
+                throw new InvalidOperationException($"Secret '{secretName}' has no string value.");
 
-            return dbSecret;
+            var value = Newtonsoft.Json.JsonConvert.DeserializeObject<T>(secret);
+            if (value == null)
+                throw new InvalidOperationException($"Secret '{secretName}' could not be deserialized as {typeof(T).Name}.");
+
+            return value;
         }
     }
 }

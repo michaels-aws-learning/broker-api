@@ -1,5 +1,6 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using AlpacaLambda.Errors;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -11,15 +12,15 @@ using System.Text.Json;
 namespace Authorization;
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
-public sealed class TokenAuthorizeAttribute : Attribute, IAuthorizationFilter
+public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
 {
     // ---- configure these per environment ----
     public string Authority { get; init; } =
-        Environment.GetEnvironmentVariable("AUTHORITY") ?? "https://auth-dev.wsmonday.com/";
+        Environment.GetEnvironmentVariable("AUTHORITY") ?? "https://dev-zgvcq8szzwfk74wn.us.auth0.com";
 
     // Use env-var so dev/prod can differ cleanly
     public string? ApiAudience { get; init; } =
-        Environment.GetEnvironmentVariable("API_AUDIENCE") ?? "https://api.wsmonday.com";
+        Environment.GetEnvironmentVariable("API_AUDIENCE") ?? "https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/";
 
     // Optional: if you also want to accept another audience (e.g., legacy)
     //public string? ClientIdAudience { get; init; } = Environment.GetEnvironmentVariable("AUDIENCE");
@@ -34,56 +35,103 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAuthorizationFilter
     public TokenAuthorizeAttribute(params string[] permissions) =>
         Permissions = permissions ?? Array.Empty<string>();
 
-    // ---- OIDC config cache ----
+    // ---- OIDC config cache (ConfigurationManager caches and refreshes the discovery doc / JWKS itself) ----
     private static readonly object _sync = new();
     private static ConfigurationManager<OpenIdConnectConfiguration>? _cm;
-    private static OpenIdConnectConfiguration? _cfg;
-    private static DateTimeOffset _loadedAt;
 
-    public void OnAuthorization(AuthorizationFilterContext context)
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
-        var token = context.HttpContext.Request.Headers["Authorization"]
-            .FirstOrDefault()?.Replace("Bearer ", "", StringComparison.OrdinalIgnoreCase)?.Trim();
+        var http = context.HttpContext;
+        var logger = (ILogger?)http.RequestServices?.GetService<ILogger<TokenAuthorizeAttribute>>() ?? NullLogger.Instance;
 
-        if (string.IsNullOrWhiteSpace(token))
+        var token = ReadBearerToken(http.Request);
+        if (token == null)
         {
-            context.Result = new UnauthorizedResult();
+            context.Result = Unauthorized(http, ErrorCodes.Unauthorized);
             return;
         }
 
-        if (!TryValidateAndBuildPrincipal(token, out var principal))
+        ClaimsPrincipal? principal;
+        try
         {
-            context.Result = new UnauthorizedResult();
+            principal = await ValidateTokenAsync(token, logger, http.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Discovery document / signing keys could not be loaded: our problem, not the caller's.
+            logger.LogError(ex, "Unable to load OpenID configuration from {Authority}", Authority);
+            context.Result = ApiProblem.Result(http, StatusCodes.Status503ServiceUnavailable, ErrorCodes.AuthServiceUnavailable);
+            return;
+        }
+
+        if (principal == null)
+        {
+            context.Result = Unauthorized(http, ErrorCodes.InvalidToken);
             return;
         }
 
         if (Permissions.Length == 0) return; // no specific permission required
 
-        var userPerms = GetPermissions(principal!, token);
+        var userPerms = GetPermissions(principal, token);
         bool ok = RequireAll
             ? Permissions.All(p => userPerms.Contains(p, StringComparer.OrdinalIgnoreCase))
             : Permissions.Any(p => userPerms.Contains(p, StringComparer.OrdinalIgnoreCase));
 
-        if (!ok) context.Result = new ForbidResult();
+        if (!ok)
+        {
+            logger.LogInformation("Caller {Subject} lacks required permission(s) {Permissions} for {Method} {Path}",
+                principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? principal.FindFirst("sub")?.Value,
+                string.Join(RequireAll ? " and " : " or ", Permissions), http.Request.Method, http.Request.Path.Value);
+
+            context.Result = ApiProblem.Result(http, StatusCodes.Status403Forbidden, ErrorCodes.Forbidden);
+        }
     }
 
-    private bool TryValidateAndBuildPrincipal(string token, out ClaimsPrincipal? principal)
+    private static string? ReadBearerToken(HttpRequest request)
     {
-        principal = null;
-        var handler = new JwtSecurityTokenHandler();
-        if (!handler.CanReadToken(token)) return false;
+        var header = request.Headers.Authorization.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(header)) return null;
 
-        var cfg = GetOidcConfiguration(Authority);
+        const string scheme = "Bearer ";
+        if (!header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) return null;
+
+        var token = header[scheme.Length..].Trim();
+        return token.Length == 0 ? null : token;
+    }
+
+    private static Microsoft.AspNetCore.Mvc.ObjectResult Unauthorized(HttpContext http, string errorCode)
+    {
+        http.Response.Headers.WWWAuthenticate = errorCode == ErrorCodes.InvalidToken
+            ? "Bearer error=\"invalid_token\""
+            : "Bearer";
+        return ApiProblem.Result(http, StatusCodes.Status401Unauthorized, errorCode);
+    }
+
+    /// <summary>
+    /// Returns the validated principal, or null when the token itself is bad (malformed, expired, wrong
+    /// audience/issuer/signature). Throws when the identity provider's configuration cannot be loaded.
+    /// </summary>
+    private async Task<ClaimsPrincipal?> ValidateTokenAsync(string token, ILogger logger, CancellationToken ct)
+    {
+        var handler = new JwtSecurityTokenHandler();
+        if (!handler.CanReadToken(token))
+        {
+            logger.LogInformation("Rejected bearer token: not a readable JWT");
+            return null;
+        }
+
+        var cm = GetConfigurationManager(Authority);
+        var cfg = await cm.GetConfigurationAsync(ct);
 
         var validAudiences = new List<string>();
         if (!string.IsNullOrWhiteSpace(ApiAudience)) validAudiences.Add(ApiAudience.Trim());
         //if (!string.IsNullOrWhiteSpace(ClientIdAudience)) validAudiences.Add(ClientIdAudience!.Trim());
 
         // accept both with and without trailing slash
-        var snapshot = validAudiences.ToArray();
-        var variants = snapshot.Select(a => a.TrimEnd('/') + "/").ToArray();
-        validAudiences.AddRange(variants);
-        validAudiences = validAudiences.Distinct(StringComparer.Ordinal).ToList();
+        validAudiences = validAudiences
+            .SelectMany(a => new[] { a.TrimEnd('/'), a.TrimEnd('/') + "/" })
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
         var parameters = new TokenValidationParameters
         {
@@ -101,46 +149,42 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAuthorizationFilter
 
         try
         {
-            principal = handler.ValidateToken(token, parameters, out _);
-            return true;
+            return handler.ValidateToken(token, parameters, out _);
         }
         catch (SecurityTokenSignatureKeyNotFoundException)
         {
-            // refresh JWKS once (key rotation)
-            _cfg = null;
-            var refreshed = GetOidcConfiguration(Authority);
+            // Signing key rotated since we cached the JWKS: refresh once and retry.
+            cm.RequestRefresh();
+            var refreshed = await cm.GetConfigurationAsync(ct);
             parameters.IssuerSigningKeys = refreshed.SigningKeys;
-            principal = handler.ValidateToken(token, parameters, out _);
-            return true;
+
+            try
+            {
+                return handler.ValidateToken(token, parameters, out _);
+            }
+            catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
+            {
+                logger.LogInformation("Rejected bearer token after signing-key refresh: {Reason}", ex.Message);
+                return null;
+            }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
         {
-            Console.WriteLine(ex.ToString());
-            return false;
+            // Expected for expired/forged tokens; log the reason without a stack trace.
+            logger.LogInformation("Rejected bearer token: {Reason}", ex.Message);
+            return null;
         }
     }
 
-    private static OpenIdConnectConfiguration GetOidcConfiguration(string authority)
+    private static ConfigurationManager<OpenIdConnectConfiguration> GetConfigurationManager(string authority)
     {
-        var stale = _cfg == null || (DateTimeOffset.UtcNow - _loadedAt) > TimeSpan.FromHours(24);
-        if (_cm == null || stale)
+        if (_cm != null) return _cm;
+        lock (_sync)
         {
-            lock (_sync)
-            {
-                if (_cm == null)
-                {
-                    _cm = new ConfigurationManager<OpenIdConnectConfiguration>(
-                        authority.TrimEnd('/') + "/.well-known/openid-configuration",
-                        new OpenIdConnectConfigurationRetriever());
-                }
-                if (stale)
-                {
-                    _cfg = _cm.GetConfigurationAsync(default).GetAwaiter().GetResult();
-                    _loadedAt = DateTimeOffset.UtcNow;
-                }
-            }
+            return _cm ??= new ConfigurationManager<OpenIdConnectConfiguration>(
+                authority.TrimEnd('/') + "/.well-known/openid-configuration",
+                new OpenIdConnectConfigurationRetriever());
         }
-        return _cfg!;
     }
 
     internal HashSet<string> GetPermissions(ClaimsPrincipal principal, string rawToken)
@@ -187,7 +231,7 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAuthorizationFilter
                 if (arr is { Length: > 0 }) foreach (var r in arr) set.Add(r);
                 return;
             }
-            catch { /* ignore */ }
+            catch (JsonException) { /* not a JSON array; fall through */ }
         }
 
         // Otherwise treat as comma-separated or single value
