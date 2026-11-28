@@ -1,5 +1,6 @@
 using AccountsLambda.Secrets;
 using AlpacaLambda.Errors;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace AlpacaLambda.Alpaca;
@@ -16,12 +17,15 @@ public interface IAlpacaCredentialsProvider
 public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
 {
     private readonly AlpacaBrokerOptions _options;
+    private readonly ILogger<AlpacaCredentialsProvider> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private AlpacaBrokerSecrets? _cached;
 
-    public AlpacaCredentialsProvider(IOptions<AlpacaBrokerOptions> options)
+    // Logger is optional so tests can construct the provider with options only; DI always supplies one.
+    public AlpacaCredentialsProvider(IOptions<AlpacaBrokerOptions> options, ILogger<AlpacaCredentialsProvider>? logger = null)
     {
         _options = options.Value;
+        _logger = logger ?? NullLogger<AlpacaCredentialsProvider>.Instance;
     }
 
     public async ValueTask<AlpacaBrokerSecrets> GetAsync(CancellationToken ct = default)
@@ -48,19 +52,32 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _logger.LogError(ex,
+                        "Failed to load Alpaca Broker credentials from secret {SecretName} in region {Region}: {ExceptionType} {ExceptionMessage}",
+                        _options.SecretName, _options.Region, ex.GetType().Name, ex.Message);
                     throw new BrokerConfigurationException(
                         $"Unable to load Alpaca Broker credentials from secret '{_options.SecretName}' ({_options.Region}).", ex);
                 }
             }
             else
             {
+                _logger.LogError(
+                    "Alpaca Broker credentials are not configured: neither {Section}:ApiKey/ApiSecret nor {Section}:SecretName is set",
+                    AlpacaBrokerOptions.SectionName, AlpacaBrokerOptions.SectionName);
                 throw new BrokerConfigurationException(
                     $"Alpaca Broker credentials are not configured. Set {AlpacaBrokerOptions.SectionName}:ApiKey/ApiSecret " +
                     $"or {AlpacaBrokerOptions.SectionName}:SecretName.");
             }
 
             if (string.IsNullOrWhiteSpace(secrets?.ApiKey) || string.IsNullOrWhiteSpace(secrets.ApiSecret))
+            {
+                // Log which field is missing, never the values themselves.
+                _logger.LogError(
+                    "Alpaca Broker credentials are incomplete (source: {Source}). ApiKey present: {HasApiKey}, ApiSecret present: {HasApiSecret}",
+                    string.IsNullOrWhiteSpace(_options.ApiKey) ? $"secret {_options.SecretName}" : "configuration",
+                    !string.IsNullOrWhiteSpace(secrets?.ApiKey), !string.IsNullOrWhiteSpace(secrets?.ApiSecret));
                 throw new BrokerConfigurationException("Alpaca Broker credentials secret is missing ApiKey or ApiSecret.");
+            }
 
             _cached = secrets;
             return secrets;
