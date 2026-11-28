@@ -20,7 +20,7 @@ response headers.
   Every route is declared on purpose in a controller (Accounts, Trading, Funding, Journals, ...). That list is
   an allowlist: anything not declared returns 404.
 * Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
-* `Alpaca/` holds the typed `HttpClient`, which signs each request with HTTP Basic auth (API key and secret).
+* `Alpaca/` holds the typed `HttpClient`, which sends each request with an OAuth2 bearer token. `AlpacaTokenProvider` issues it from the Alpaca auth server (`client_credentials`), caches it, and renews it before it expires (using the refresh token when one is returned).
   Redirects are not followed: document downloads return Alpaca's 301 to a presigned URL.
 * `AlpacaLambda.Tests/BrokerApiOperations.txt` lists every operation in Alpaca's OpenAPI spec (v1.1.1).
   `BrokerRouteCoverageTests` fails if a route is missing, a route is extra, or a route has no authorization.
@@ -50,8 +50,9 @@ Alpaca's request and response schemas and examples, `/api` paths, and bearer aut
 | Key | Default | Notes |
 |---|---|---|
 | `BaseUrl` | `https://broker-api.sandbox.alpaca.markets` | Production: `https://broker-api.alpaca.markets` |
-| `SecretName` | `AlpacaBrokerSecrets` | Secrets Manager secret JSON: `{ "ApiKey": "...", "ApiSecret": "..." }` |
-| `ApiKey` / `ApiSecret` | none | Takes priority over the secret. Use for local dev via user-secrets or env vars `AlpacaBroker__ApiKey` / `AlpacaBroker__ApiSecret` |
+| `AuthUrl` | `https://authx.sandbox.alpaca.markets/v1` | OAuth2 token server. Production: `https://authx.alpaca.markets/v1` (must match `BaseUrl`) |
+| `SecretName` | `AlpacaClientCredentials` | Secrets Manager secret JSON: `{ "ClientId": "...", "ClientSecret": "..." }` |
+| `ClientId` / `ClientSecret` | none | Takes priority over the secret. Use for local dev via user-secrets or env vars `AlpacaBroker__ClientId` / `AlpacaBroker__ClientSecret` |
 | `Region` | `us-east-1` | Secrets Manager region |
 | `TimeoutSeconds` | `25` | Kept below the 29s API Gateway limit |
 

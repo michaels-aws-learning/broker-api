@@ -215,31 +215,4 @@ public class BrokerForwardingTests
         Assert.Equal(502, response.StatusCode);
     }
 
-    [Fact]
-    public async Task AuthHandlerAddsBasicCredentials()
-    {
-        var options = Options.Create(new AlpacaBrokerOptions { ApiKey = "key", ApiSecret = "secret" });
-        var handler = new AlpacaAuthHandler(new AlpacaCredentialsProvider(options))
-        {
-            InnerHandler = new CaptureHandler()
-        };
-        using var invoker = new HttpMessageInvoker(handler);
-
-        await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://example.test/v1/clock"), default);
-
-        var auth = ((CaptureHandler)handler.InnerHandler).Authorization!;
-        Assert.Equal("Basic", auth.Scheme);
-        Assert.Equal("key:secret", Encoding.UTF8.GetString(Convert.FromBase64String(auth.Parameter!)));
-    }
-
-    private sealed class CaptureHandler : HttpMessageHandler
-    {
-        public AuthenticationHeaderValue? Authorization { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            Authorization = request.Headers.Authorization;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
-        }
-    }
 }

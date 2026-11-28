@@ -1,23 +1,38 @@
+using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 
 namespace AlpacaLambda.Alpaca;
 
-/// <summary>Adds HTTP Basic authentication (key ID : secret) to every Broker API request.</summary>
+/// <summary>
+/// Adds the OAuth2 bearer token (from <see cref="IAlpacaTokenProvider"/>) to every Broker API request.
+/// If the Broker API answers 401, the token is discarded so the next request gets a fresh one; requests
+/// without a body are retried once immediately (a forwarded body stream can't be sent twice).
+/// </summary>
 public sealed class AlpacaAuthHandler : DelegatingHandler
 {
-    private readonly IAlpacaCredentialsProvider _credentials;
+    private readonly IAlpacaTokenProvider _tokens;
 
-    public AlpacaAuthHandler(IAlpacaCredentialsProvider credentials)
+    public AlpacaAuthHandler(IAlpacaTokenProvider tokens)
     {
-        _credentials = credentials;
+        _tokens = tokens;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var creds = await _credentials.GetAsync(cancellationToken);
-        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{creds.ApiKey}:{creds.ApiSecret}"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", token);
+        var token = await _tokens.GetAccessTokenAsync(cancellationToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await base.SendAsync(request, cancellationToken);
+
+        if (response.StatusCode != HttpStatusCode.Unauthorized)
+            return response;
+
+        _tokens.Invalidate(token);
+        if (request.Content != null)
+            return response;
+
+        response.Dispose();
+        token = await _tokens.GetAccessTokenAsync(cancellationToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return await base.SendAsync(request, cancellationToken);
     }
 }
