@@ -16,7 +16,7 @@ public sealed class AlpacaAuthHandler : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var creds = await _credentials.GetAsync(cancellationToken);
-        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{creds.ApiKey}:{creds.ApiSecret}"));
+        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{creds.ClientId}:{creds.ClientSecret}"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", token);
         return await base.SendAsync(request, cancellationToken);
     }

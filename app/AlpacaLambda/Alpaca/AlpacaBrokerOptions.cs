@@ -32,6 +32,6 @@ public sealed class AlpacaBrokerOptions
 /// <summary>Shape of the Alpaca Broker credentials secret stored in AWS Secrets Manager.</summary>
 public sealed class AlpacaBrokerSecrets
 {
-    public string ApiKey { get; set; } = default!;
-    public string ApiSecret { get; set; } = default!;
+    public string ClientId { get; set; } = default!;
+    public string ClientSecret { get; set; } = default!;
 }

@@ -42,7 +42,7 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
             AlpacaBrokerSecrets secrets;
             if (!string.IsNullOrWhiteSpace(_options.ApiKey) && !string.IsNullOrWhiteSpace(_options.ApiSecret))
             {
-                secrets = new AlpacaBrokerSecrets { ApiKey = _options.ApiKey!, ApiSecret = _options.ApiSecret! };
+                secrets = new AlpacaBrokerSecrets { ClientId = _options.ApiKey!, ClientSecret = _options.ApiSecret! };
             }
             else if (!string.IsNullOrWhiteSpace(_options.SecretName))
             {
@@ -69,13 +69,13 @@ public sealed class AlpacaCredentialsProvider : IAlpacaCredentialsProvider
                     $"or {AlpacaBrokerOptions.SectionName}:SecretName.");
             }
 
-            if (string.IsNullOrWhiteSpace(secrets?.ApiKey) || string.IsNullOrWhiteSpace(secrets.ApiSecret))
+            if (string.IsNullOrWhiteSpace(secrets?.ClientId) || string.IsNullOrWhiteSpace(secrets.ClientSecret))
             {
                 // Log which field is missing, never the values themselves.
                 _logger.LogError(
                     "Alpaca Broker credentials are incomplete (source: {Source}). ApiKey present: {HasApiKey}, ApiSecret present: {HasApiSecret}",
                     string.IsNullOrWhiteSpace(_options.ApiKey) ? $"secret {_options.SecretName}" : "configuration",
-                    !string.IsNullOrWhiteSpace(secrets?.ApiKey), !string.IsNullOrWhiteSpace(secrets?.ApiSecret));
+                    !string.IsNullOrWhiteSpace(secrets?.ClientId), !string.IsNullOrWhiteSpace(secrets?.ClientSecret));
                 throw new BrokerConfigurationException("Alpaca Broker credentials secret is missing ApiKey or ApiSecret.");
             }
 
