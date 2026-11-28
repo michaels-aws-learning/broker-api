@@ -20,7 +20,7 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilt
 
     // Use env-var so dev/prod can differ cleanly
     public string? ApiAudience { get; init; } =
-        Environment.GetEnvironmentVariable("API_AUDIENCE") ?? "https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/";
+        Environment.GetEnvironmentVariable("AUDIENCE") ?? "https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/";
 
     // Optional: if you also want to accept another audience (e.g., legacy)
     //public string? ClientIdAudience { get; init; } = Environment.GetEnvironmentVariable("AUDIENCE");

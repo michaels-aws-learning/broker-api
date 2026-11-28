@@ -1,0 +1,114 @@
+name: Build and Deploy C# Web API to AWS
+
+on:
+    push:
+        branches:
+            - development
+            - main
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v4
+
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v3
+              with:
+                  dotnet-version: "8.x"
+
+            # --- Build and Publish the Lambda (.NET 8) ---
+            - name: Restore and Build AlpacaLambda
+              run: |
+                  cd app/AlpacaLambda
+                  dotnet restore
+                  dotnet publish -c Release -r linux-x64 --self-contained false \
+                    -p:PublishReadyToRun=false -o bin/Release/net8.0/linux-x64/publish
+
+            - name: Upload Lambda Publish Artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: alpaca-lambda-publish
+                  path: app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
+
+            # --- Build Infra (CDK) ---
+            - name: Restore & Build Infra
+              run: |
+                  dotnet restore infra/src/
+                  dotnet build infra/src/ --configuration Release
+
+            - name: Upload Infra Build Artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: infra-build
+                  path: infra/src/
+
+    deploy:
+        runs-on: ubuntu-latest
+        needs:
+            build
+
+            # Required so GitHub can issue an OIDC token that AWS will trust
+        permissions:
+            id-token: write
+            contents: read
+
+        env:
+            ENV_NAME: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
+            AWS_REGION: us-east-1
+
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v4
+
+            # The CDK app is C#, so cdk deploy needs the .NET 10 SDK on this runner too
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: "10.x"
+
+            # --- Download published artifacts ---
+            - name: Download Lambda Publish Artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  name: alpaca-lambda-publish
+                  path: app/AlpacaLambda/bin/Release/net8.0/linux-x64/publish/
+
+            - name: Download Infra Build Artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  name: infra-build
+                  path: infra/src/
+
+            - name: Verify Artifacts Layout
+              run: |
+                  echo "Verifying publish directory..."
+                  ls -R app/AccountsLambda/bin/Release/net8.0/linux-x64/publish/
+
+            - name: Configure AWS Credentials (OIDC)
+              uses: aws-actions/configure-aws-credentials@v4
+              with:
+                  role-to-assume: ${{ github.ref == 'refs/heads/main' && vars.AWS_PROD_ROLE_ARN || vars.AWS_DEV_ROLE_ARN }}
+                  role-session-name: github-deploy-${{ github.run_id }}
+                  aws-region: ${{ env.AWS_REGION }}
+                  retry-max-attempts: 3
+
+            - name: Resolve AWS account ID
+              run: echo "AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)" >> "$GITHUB_ENV"
+
+            # --- Install CDK and Deploy ---
+            - name: Install AWS CDK
+              run: npm install -g aws-cdk
+
+            - name: Deploy Infrastructure with CDK
+              run: |
+                  cd infra/
+                  cdk deploy --all --require-approval never --no-notices \
+                  --context accountId=${{ env.AWS_ACCOUNT_ID }} \
+                  --context env=${{ github.ref == 'refs/heads/development' && 'development' || 'production' }} \
+                  --context authority=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com' }} \
+                  --context audience=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
+                  --context apiaudience=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
+                  --context auth0url=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
+                  --context corsOrigins=${{ github.ref == 'refs/heads/main' && 'https://app.wsmonday.com' || 'https://app-dev.wsmonday.com,http://localhost:5173' }} \

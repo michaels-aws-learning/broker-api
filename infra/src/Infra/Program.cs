@@ -10,34 +10,46 @@ namespace Infra
         public static void Main(string[] args)
         {
             var app = new App();
-            new InfraStack(app, "InfraStack", new StackProps
+            string environmentInput = (string)app.Node.TryGetContext("env") ?? "development";
+            string authority = (string)app.Node.TryGetContext("authority") ?? "";
+            string audience = (string)app.Node.TryGetContext("audience") ?? "";
+            string dbcredentials = (string)app.Node.TryGetContext("dbcredentials") ?? "";
+            string auth0url = (string)app.Node.TryGetContext("auth0url") ?? "";
+
+            // Normalize environment name
+            string env = environmentInput.ToLower() switch
             {
-                // If you don't specify 'env', this stack will be environment-agnostic.
-                // Account/Region-dependent features and context lookups will not work,
-                // but a single synthesized template can be deployed anywhere.
+                "production" => "prod",
+                "development" => "dev",
+                "testing" => "test",
+                _ => environmentInput.ToLower() // fallback to original if unrecognized
+            };
 
-                // Uncomment the next block to specialize this stack for the AWS Account
-                // and Region that are implied by the current CLI configuration.
-                /*
+            Console.WriteLine($"Deploying to Environment: {env}");
+
+            string accountId = (string)app.Node.TryGetContext("accountId");
+            Console.WriteLine($"AccountID: {accountId}");
+
+            Dictionary<string, string> envVars = new Dictionary<string, string>()
+            {
+                { "ENV", env },
+                { "AUTHORITY", authority },
+                { "AUDIENCE", audience },
+                { "DB_CREDENTIALS", dbcredentials },
+                { "Auth0_URL", auth0url },
+                { "CORS_ORIGINS", (string)app.Node.TryGetContext("corsOrigins") ?? "" }
+                // add other environment variables as needed
+            };
+
+            new LambdaStack(app, $"AccountLambdaStack-{env}", env, envVars, new StackProps
+            {
                 Env = new Amazon.CDK.Environment
                 {
-                    Account = System.Environment.GetEnvironmentVariable("CDK_DEFAULT_ACCOUNT"),
-                    Region = System.Environment.GetEnvironmentVariable("CDK_DEFAULT_REGION"),
+                    Account = accountId,
+                    Region = "us-east-1"
                 }
-                */
-
-                // Uncomment the next block if you know exactly what Account and Region you
-                // want to deploy the stack to.
-                /*
-                Env = new Amazon.CDK.Environment
-                {
-                    Account = "123456789012",
-                    Region = "us-east-1",
-                }
-                */
-
-                // For more information, see https://docs.aws.amazon.com/cdk/latest/guide/environments.html
             });
+
             app.Synth();
         }
     }
