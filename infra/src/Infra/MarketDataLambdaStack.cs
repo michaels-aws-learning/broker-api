@@ -46,7 +46,9 @@ namespace Infra
 
             // GET /api/v1beta1/logos/{symbol} returns image/png. API Gateway only decodes the Lambda's base64 body
             // back to binary when the request's Accept header matches one of these types.
-            AddRestApi(lambda, CorsOrigins(envVars), binaryMediaTypes: new[] { "image/*" });
+            AddRestApi(lambda, CorsOrigins(envVars), binaryMediaTypes: new[] { "image/*" },
+                // Optional per-end-user usage reporting header, forwarded to Alpaca.
+                extraAllowHeaders: new[] { "End-User-Id" });
         }
     }
 }

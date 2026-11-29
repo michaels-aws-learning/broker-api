@@ -99,6 +99,30 @@ public class MarketDataForwardingTests
     }
 
     [Fact]
+    public async Task ForwardsEndUserIdHeader()
+    {
+        var client = new FakeClient(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        var http = Context("/api/v2/stocks/auctions", "?symbols=AAPL&feed=sip",
+            r => r.Headers["End-User-Id"] = "6f1c3a52-8d4e-4b7a-9c21-3e8f0d4b6a17");
+
+        await Execute(http, await Controller<StocksController>(http, client).GetAuctions());
+
+        Assert.Equal("6f1c3a52-8d4e-4b7a-9c21-3e8f0d4b6a17",
+            Assert.Single(client.Request!.Headers.GetValues(MarketDataControllerBase.EndUserIdHeader)));
+    }
+
+    [Fact]
+    public async Task OmitsEndUserIdWhenNotSent()
+    {
+        var client = new FakeClient(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        var http = Context("/api/v2/stocks/auctions", "?symbols=AAPL");
+
+        await Execute(http, await Controller<StocksController>(http, client).GetAuctions());
+
+        Assert.False(client.Request!.Headers.Contains(MarketDataControllerBase.EndUserIdHeader));
+    }
+
+    [Fact]
     public async Task KeepsEncodedSymbolsInThePath()
     {
         var client = new FakeClient(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });

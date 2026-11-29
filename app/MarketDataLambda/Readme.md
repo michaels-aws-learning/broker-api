@@ -34,6 +34,8 @@ missing, extra, or has no authorization. When Alpaca adds endpoints, refresh tha
 ### How it works
 
 * Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
+* Request headers forwarded to Alpaca: `Accept` and `End-User-Id` (optional UUID that lets Alpaca report usage
+  per end user; not used for auth). Everything else, including `Authorization`, is dropped.
 * `Alpaca/AlpacaMarketDataAuthHandler` adds `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` to every upstream request.
 * Forwarding, error mapping, authorization and secret loading come from the shared `Mallient.Common` library
   (also used by AlpacaLambda).
