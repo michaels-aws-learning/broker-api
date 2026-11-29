@@ -41,14 +41,15 @@ namespace Infra
                 // add other environment variables as needed
             };
 
-            new LambdaStack(app, $"AccountLambdaStack-{env}", env, envVars, new StackProps
+            var stackEnv = new Amazon.CDK.Environment
             {
-                Env = new Amazon.CDK.Environment
-                {
-                    Account = accountId,
-                    Region = "us-east-1"
-                }
-            });
+                Account = accountId,
+                Region = "us-east-1"
+            };
+
+            new LambdaStack(app, $"AccountLambdaStack-{env}", env, envVars, new StackProps { Env = stackEnv });
+
+            new MarketDataLambdaStack(app, $"MarketDataLambdaStack-{env}", env, envVars, new StackProps { Env = stackEnv });
 
             app.Synth();
         }

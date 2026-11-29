@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
-namespace AlpacaLambda.Errors;
+namespace Mallient.Common.Errors;
 
 /// <summary>
 /// Last line of defence: logs any exception that escapes a request with full detail, and returns a
@@ -36,7 +36,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         var (status, errorCode) = exception switch
         {
             BadHttpRequestException bad => (bad.StatusCode, ErrorCodes.FromStatus(bad.StatusCode)),
-            BrokerConfigurationException => (StatusCodes.Status503ServiceUnavailable, ErrorCodes.ServiceUnavailable),
+            UpstreamConfigurationException => (StatusCodes.Status503ServiceUnavailable, ErrorCodes.ServiceUnavailable),
             _ => (StatusCodes.Status500InternalServerError, ErrorCodes.InternalError),
         };
 

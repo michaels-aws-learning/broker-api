@@ -1,0 +1,52 @@
+using System.Collections.Generic;
+using Amazon.CDK;
+using Amazon.CDK.AWS.IAM;
+using Constructs;
+
+namespace Infra
+{
+    /// <summary>
+    /// MarketDataLambda (Alpaca Market Data API proxy) behind its own REST API. Same function, stage and CORS
+    /// setup as <see cref="LambdaStack"/>; it only needs to read its Alpaca API key secret.
+    /// </summary>
+    public class MarketDataLambdaStack : MallientStack
+    {
+        /// <summary>Secrets Manager secret JSON: { "ApiKeyId": "...", "ApiSecretKey": "..." }. Create it before deploying.</summary>
+        internal const string SecretName = "AlpacaMarketDataCredentials";
+
+        internal MarketDataLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
+            : base(scope, id, envName, envVars, props)
+        {
+            // Own copy: the shared dictionary is also used by the other stacks.
+            var environment = new Dictionary<string, string>(envVars)
+            {
+                ["AlpacaMarketData__SecretName"] = SecretName,
+            };
+
+            var lambda = new FunctionStack
+            {
+                StackName = $"MarketData_{envName}",
+                Path = "marketdata",
+                TimeoutDuration = 60,
+                MemorySize = 512,
+                CodeLocation = "../app/MarketDataLambda/bin/Release/net10.0/linux-x64/publish",
+                Handler = "MarketDataLambda::MarketDataLambda.LambdaEntryPoint::FunctionHandlerAsync",
+                EnvironmentVariables = environment,
+                TriggerType = LambdaTriggerType.Api,
+            };
+
+            AddFunction(lambda);
+
+            // Only the Market Data API key secret (Secrets Manager appends a random 6-character suffix to the ARN).
+            lambda.Function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
+            {
+                Actions = new[] { "secretsmanager:GetSecretValue" },
+                Resources = new[] { $"arn:aws:secretsmanager:{Region}:{Account}:secret:{SecretName}-??????" }
+            }));
+
+            // GET /api/v1beta1/logos/{symbol} returns image/png. API Gateway only decodes the Lambda's base64 body
+            // back to binary when the request's Accept header matches one of these types.
+            AddRestApi(lambda, CorsOrigins(envVars), binaryMediaTypes: new[] { "image/*" });
+        }
+    }
+}

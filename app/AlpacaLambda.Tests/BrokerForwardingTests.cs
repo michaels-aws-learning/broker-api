@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using AlpacaLambda.Alpaca;
 using AlpacaLambda.Controllers;
-using AlpacaLambda.Errors;
+using Mallient.Common.Errors;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;

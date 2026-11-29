@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.TestUtilities;
 using AlpacaLambda.Alpaca;
-using AlpacaLambda.Errors;
+using Mallient.Common.Errors;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -66,6 +66,21 @@ public class ErrorResponseTests
     }
 
     [Fact]
+    public async Task EncryptedAuth0TokenReturns401WithDescription()
+    {
+        // Shape of the opaque token Auth0 issues when no audience is requested: JWE, alg "dir", empty key segment.
+        const string jwe = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwiaXNzIjoiaHR0cHM6Ly9leGFtcGxlLmF1dGgwLmNvbS8ifQ..aXY.Y2lwaGVy.dGFn";
+
+        var (response, problem) = await Send("GET", "/api/v1/accounts",
+            new Dictionary<string, string> { ["Authorization"] = "Bearer " + jwe });
+
+        AssertProblem(response, problem, 401, ErrorCodes.InvalidToken);
+        var challenge = response.MultiValueHeaders["WWW-Authenticate"][0];
+        Assert.Contains("error=\"invalid_token\"", challenge);
+        Assert.Contains("error_description=\"The access token is encrypted (JWE).", challenge);
+    }
+
+    [Fact]
     public async Task UnknownRouteReturns404Problem()
     {
         var (response, problem) = await Send("GET", "/api/does/not/exist");
@@ -75,7 +90,7 @@ public class ErrorResponseTests
 
     [Theory]
     [InlineData(typeof(InvalidOperationException), 500, ErrorCodes.InternalError)]
-    [InlineData(typeof(BrokerConfigurationException), 503, ErrorCodes.ServiceUnavailable)]
+    [InlineData(typeof(UpstreamConfigurationException), 503, ErrorCodes.ServiceUnavailable)]
     public async Task UnhandledExceptionReturnsGenericProblemWithoutDetails(Type exceptionType, int status, string errorCode)
     {
         var services = new ServiceCollection()
@@ -107,6 +122,6 @@ public class ErrorResponseTests
     {
         var provider = new AlpacaCredentialsProvider(Options.Create(new AlpacaBrokerOptions()));
 
-        await Assert.ThrowsAsync<BrokerConfigurationException>(() => provider.GetAsync().AsTask());
+        await Assert.ThrowsAsync<UpstreamConfigurationException>(() => provider.GetAsync().AsTask());
     }
 }

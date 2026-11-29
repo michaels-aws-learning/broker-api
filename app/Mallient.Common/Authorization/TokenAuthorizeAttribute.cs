@@ -1,4 +1,4 @@
-﻿using AlpacaLambda.Errors;
+﻿using Mallient.Common.Errors;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Protocols;
@@ -9,7 +9,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 
-namespace Authorization;
+namespace Mallient.Common.Authorization;
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
@@ -48,6 +48,19 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilt
         if (token == null)
         {
             context.Result = Unauthorized(http, ErrorCodes.Unauthorized);
+            return;
+        }
+
+        // Auth0 returns an encrypted (JWE, 5-segment) access token when the client asks for one without an
+        // audience. It is only usable at Auth0's /userinfo and can never be validated here, so say so clearly
+        // instead of failing later with "IDX10609: Decryption failed".
+        if (IsEncryptedToken(token))
+        {
+            logger.LogWarning(
+                "Rejected bearer token: it is an encrypted (JWE) token, not a signed JWT. The client requested the " +
+                "access token without an audience; it must request it with audience {Audience} (issuer {Authority}). {Method} {Path}",
+                ApiAudience, Authority, http.Request.Method, http.Request.Path.Value);
+            context.Result = Unauthorized(http, ErrorCodes.InvalidToken, EncryptedTokenDescription);
             return;
         }
 
@@ -99,12 +112,39 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilt
         return token.Length == 0 ? null : token;
     }
 
-    private static Microsoft.AspNetCore.Mvc.ObjectResult Unauthorized(HttpContext http, string errorCode)
+    /// <summary>RFC 6750 error_description for an encrypted token. Deliberately names no audience or issuer values.</summary>
+    internal const string EncryptedTokenDescription =
+        "The access token is encrypted (JWE). Request the access token with this API's audience.";
+
+    /// <summary>A JWE compact token has 5 segments (header.key.iv.ciphertext.tag); a signed JWT has 3.</summary>
+    internal static bool IsEncryptedToken(string token) => token.Count(c => c == '.') == 4;
+
+    private static Microsoft.AspNetCore.Mvc.ObjectResult Unauthorized(HttpContext http, string errorCode, string? description = null)
     {
-        http.Response.Headers.WWWAuthenticate = errorCode == ErrorCodes.InvalidToken
-            ? "Bearer error=\"invalid_token\""
-            : "Bearer";
+        http.Response.Headers.WWWAuthenticate = errorCode != ErrorCodes.InvalidToken
+            ? "Bearer"
+            : description == null
+                ? "Bearer error=\"invalid_token\""
+                : $"Bearer error=\"invalid_token\", error_description=\"{description}\"";
         return ApiProblem.Result(http, StatusCodes.Status401Unauthorized, errorCode);
+    }
+
+    /// <summary>
+    /// Unverified issuer/audience/expiry/algorithm of a rejected token, for the log line. IdentityModel hides
+    /// these values as PII in its exception messages, which leaves "wrong audience" and "expired" indistinguishable.
+    /// None of them is secret (they are readable by anyone holding the token); the signature and claims are not logged.
+    /// </summary>
+    private static string DescribeUnverified(JwtSecurityTokenHandler handler, string token)
+    {
+        try
+        {
+            var jwt = handler.ReadJwtToken(token);
+            return $"iss={jwt.Issuer}, aud=[{string.Join(", ", jwt.Audiences)}], exp={jwt.ValidTo:O}, alg={jwt.Header.Alg}";
+        }
+        catch (Exception ex) when (ex is ArgumentException or SecurityTokenException)
+        {
+            return "unreadable";
+        }
     }
 
     /// <summary>
@@ -164,14 +204,16 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilt
             }
             catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
             {
-                logger.LogInformation("Rejected bearer token after signing-key refresh: {Reason}", ex.Message);
+                logger.LogInformation("Rejected bearer token after signing-key refresh: {Reason} (token {Token}; expected iss {Authority}, aud {Audience})",
+                    ex.Message, DescribeUnverified(handler, token), Authority, ApiAudience);
                 return null;
             }
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
         {
             // Expected for expired/forged tokens; log the reason without a stack trace.
-            logger.LogInformation("Rejected bearer token: {Reason}", ex.Message);
+            logger.LogInformation("Rejected bearer token: {Reason} (token {Token}; expected iss {Authority}, aud {Audience})",
+                ex.Message, DescribeUnverified(handler, token), Authority, ApiAudience);
             return null;
         }
     }

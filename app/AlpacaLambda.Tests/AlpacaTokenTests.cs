@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 using AlpacaLambda.Alpaca;
-using AlpacaLambda.Errors;
+using Mallient.Common.Errors;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -112,7 +112,7 @@ public class AlpacaTokenTests
     {
         var server = new FakeAuthServer().Respond(HttpStatusCode.Unauthorized, """{"error":"invalid_client"}""");
 
-        var ex = await Assert.ThrowsAsync<BrokerConfigurationException>(() => Provider(server).GetAccessTokenAsync().AsTask());
+        var ex = await Assert.ThrowsAsync<UpstreamConfigurationException>(() => Provider(server).GetAccessTokenAsync().AsTask());
         Assert.Contains("invalid_client", ex.Message);
     }
 

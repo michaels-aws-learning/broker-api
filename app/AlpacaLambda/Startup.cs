@@ -1,5 +1,5 @@
 using AlpacaLambda.Alpaca;
-using AlpacaLambda.Errors;
+using Mallient.Common.Errors;
 
 namespace AlpacaLambda;
 
