@@ -2,7 +2,7 @@
 using Amazon.SecretsManager;
 using Amazon.SecretsManager.Model;
 
-namespace AccountsLambda.Secrets
+namespace Mallient.Common.Secrets
 {
     public class GetSecrets<T>
     {

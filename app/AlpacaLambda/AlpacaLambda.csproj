@@ -34,6 +34,9 @@
 	  <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Mallient.Common\Mallient.Common.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Served by Swagger UI at /swagger in Development (see Startup). -->
     <Content Include="..\docs\broker-api.openapi.json" Link="openapi\broker-api.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>

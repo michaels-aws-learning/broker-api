@@ -1,4 +1,5 @@
-﻿using AccountsLambda.Types;
+using Mallient.Common.Secrets;
+using AccountsLambda.Types;
 
 namespace AccountsLambda.Secrets
 {

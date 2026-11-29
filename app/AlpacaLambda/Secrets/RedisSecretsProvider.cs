@@ -1,4 +1,5 @@
-﻿using AccountsLambda.Redis;
+using Mallient.Common.Secrets;
+using AccountsLambda.Redis;
 
 namespace AccountsLambda.Secrets
 {

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AlpacaLambda.Errors;
+using Mallient.Common.Errors;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -96,7 +96,7 @@ public sealed class AlpacaTokenProvider : IAlpacaTokenProvider
         catch (AlpacaTokenException ex)
         {
             // Bad client ID/secret or similar: surface as a configuration problem (503), with the cause logged.
-            throw new BrokerConfigurationException($"Alpaca auth server rejected the token request ({ex.Error}).", ex);
+            throw new UpstreamConfigurationException($"Alpaca auth server rejected the token request ({ex.Error}).", ex);
         }
         finally
         {

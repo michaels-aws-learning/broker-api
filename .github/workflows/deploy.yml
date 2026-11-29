@@ -32,6 +32,19 @@ jobs:
                   name: alpaca-lambda-publish
                   path: app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
 
+            - name: Restore and Build MarketDataLambda
+              run: |
+                  cd app/MarketDataLambda
+                  dotnet restore
+                  dotnet publish -c Release -r linux-x64 --self-contained false \
+                    -p:PublishReadyToRun=false -o bin/Release/net10.0/linux-x64/publish
+
+            - name: Upload MarketDataLambda Publish Artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: marketdata-lambda-publish
+                  path: app/MarketDataLambda/bin/Release/net10.0/linux-x64/publish/
+
             # --- Build Infra (CDK) ---
             - name: Restore & Build Infra
               run: |
@@ -75,6 +88,12 @@ jobs:
                   name: alpaca-lambda-publish
                   path: app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
 
+            - name: Download MarketDataLambda Publish Artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  name: marketdata-lambda-publish
+                  path: app/MarketDataLambda/bin/Release/net10.0/linux-x64/publish/
+
             - name: Download Infra Build Artifacts
               uses: actions/download-artifact@v4
               with:
@@ -85,6 +104,7 @@ jobs:
               run: |
                   echo "Verifying publish directory..."
                   ls -R app/AlpacaLambda/bin/Release/net10.0/linux-x64/publish/
+                  ls -R app/MarketDataLambda/bin/Release/net10.0/linux-x64/publish/
 
             - name: Configure AWS Credentials (OIDC)
               uses: aws-actions/configure-aws-credentials@v4

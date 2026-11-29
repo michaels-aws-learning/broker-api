@@ -1,0 +1,52 @@
+# Alpaca Market Data API operations (OpenAPI spec v1.1) that this service must expose under /api.
+# SSE event streams (/v*/events/*) are intentionally excluded - see Readme.
+# Source: https://docs.alpaca.markets/openapi/market-data-api.json
+
+GET /v1/corporate-actions
+GET /v1beta1/fixed_income/latest/prices
+GET /v1beta1/fixed_income/latest/quotes
+GET /v1beta1/logos/{symbol}
+GET /v1beta1/news
+GET /v1beta1/options/bars
+GET /v1beta1/options/meta/conditions/{ticktype}
+GET /v1beta1/options/meta/exchanges
+GET /v1beta1/options/quotes/latest
+GET /v1beta1/options/snapshots
+GET /v1beta1/options/snapshots/{underlying_symbol}
+GET /v1beta1/options/trades
+GET /v1beta1/options/trades/latest
+GET /v1beta1/screener/stocks/most-actives
+GET /v1beta1/screener/{market_type}/movers
+GET /v1beta3/crypto/{loc}/bars
+GET /v1beta3/crypto/{loc}/latest/bars
+GET /v1beta3/crypto/{loc}/latest/orderbooks
+GET /v1beta3/crypto/{loc}/latest/quotes
+GET /v1beta3/crypto/{loc}/latest/trades
+GET /v1beta3/crypto/{loc}/quotes
+GET /v1beta3/crypto/{loc}/snapshots
+GET /v1beta3/crypto/{loc}/trades
+GET /v2/stocks/auctions
+GET /v2/stocks/bars
+GET /v2/stocks/bars/latest
+GET /v2/stocks/meta/conditions/{ticktype}
+GET /v2/stocks/meta/exchanges
+GET /v2/stocks/quotes
+GET /v2/stocks/quotes/latest
+GET /v2/stocks/snapshots
+GET /v2/stocks/trades
+GET /v2/stocks/trades/latest
+GET /v2/stocks/{symbol}/auctions
+GET /v2/stocks/{symbol}/bars
+GET /v2/stocks/{symbol}/bars/latest
+GET /v2/stocks/{symbol}/quotes
+GET /v2/stocks/{symbol}/quotes/latest
+GET /v2/stocks/{symbol}/snapshot
+GET /v2/stocks/{symbol}/trades
+GET /v2/stocks/{symbol}/trades/latest
+GET /v3/stocks/{feed}/bars
+GET /v3/stocks/{feed}/latest/bars
+GET /v3/stocks/{feed}/latest/quotes
+GET /v3/stocks/{feed}/latest/trades
+GET /v3/stocks/{feed}/quotes
+GET /v3/stocks/{feed}/snapshots
+GET /v3/stocks/{feed}/trades

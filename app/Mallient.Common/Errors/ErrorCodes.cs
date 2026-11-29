@@ -1,4 +1,4 @@
-namespace AlpacaLambda.Errors;
+namespace Mallient.Common.Errors;
 
 /// <summary>
 /// Stable, machine-readable error codes returned in the <c>errorCode</c> field of every error response.

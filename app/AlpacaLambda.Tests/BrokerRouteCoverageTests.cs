@@ -1,6 +1,6 @@
 using System.Reflection;
 using AlpacaLambda.Controllers;
-using Authorization;
+using Mallient.Common.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Xunit;

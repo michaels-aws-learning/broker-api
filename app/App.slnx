@@ -1,4 +1,7 @@
 <Solution>
   <Project Path="AlpacaLambda.Tests/AlpacaLambda.Tests.csproj" />
   <Project Path="AlpacaLambda/AlpacaLambda.csproj" />
+  <Project Path="Mallient.Common/Mallient.Common.csproj" />
+  <Project Path="MarketDataLambda.Tests/MarketDataLambda.Tests.csproj" />
+  <Project Path="MarketDataLambda/MarketDataLambda.csproj" />
 </Solution>

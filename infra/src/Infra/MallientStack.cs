@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using Amazon.CDK;
+using Amazon.CDK.AWS.APIGateway;
 using Amazon.CDK.AWS.Lambda;
 using Constructs;
 
@@ -27,6 +28,87 @@ namespace Infra
             if (!Directory.Exists(full) && !File.Exists(full))
                 throw new Exception($"[CDK] Missing Lambda asset at: {full}");
             return full;
+        }
+
+        /// <summary>Creates the .NET Lambda function described by <paramref name="lambda"/> and stores it on <c>lambda.Function</c>.</summary>
+        internal Function AddFunction(FunctionStack lambda)
+        {
+            lambda.Function = new Function(this, id: $"{lambda.StackName}Lambda", new FunctionProps
+            {
+                FunctionName = lambda.StackName,
+                Runtime = Runtime.DOTNET_10,
+                Code = Code.FromAsset(lambda.CodeLocation),
+                Handler = lambda.Handler,
+                Timeout = Duration.Seconds(lambda.TimeoutDuration),
+                MemorySize = lambda.MemorySize,
+                Environment = lambda.EnvironmentVariables
+            });
+            return lambda.Function;
+        }
+
+        /// <summary>Allowed browser origins, from the CORS_ORIGINS environment variable (corsOrigins CDK context).</summary>
+        internal static string[] CorsOrigins(Dictionary<string, string> envVars)
+        {
+            // Browsers reject "*" when credentials are allowed, so CORS needs the explicit origin list.
+            envVars.TryGetValue("CORS_ORIGINS", out var corsOriginsValue);
+            var corsOrigins = (corsOriginsValue ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (corsOrigins.Length == 0)
+                throw new Exception("[CDK] corsOrigins context is required (comma-separated list of allowed origins).");
+            return corsOrigins;
+        }
+
+        /// <summary>
+        /// Puts <c>lambda.Function</c> behind a proxy REST API with a stage named after the environment, CORS
+        /// preflight for <paramref name="corsOrigins"/>, and CORS headers on API Gateway's own 4XX/5XX responses.
+        /// </summary>
+        internal LambdaRestApi AddRestApi(FunctionStack lambda, string[] corsOrigins, string[] binaryMediaTypes = null)
+        {
+            var api = new LambdaRestApi(this, $"{lambda.StackName}ApiEndpoint", new LambdaRestApiProps
+            {
+                Handler = lambda.Function,
+                Deploy = true,
+                BinaryMediaTypes = binaryMediaTypes,
+                // Stage matches the environment: https://{id}.execute-api.{region}.amazonaws.com/{dev|prod}/...
+                DeployOptions = new StageOptions { StageName = _envName },
+                DefaultCorsPreflightOptions = new CorsOptions
+                {
+                    AllowOrigins = corsOrigins,
+                    AllowMethods = new[] { "GET", "POST", "PUT", "DELETE", "OPTIONS" },
+                    AllowHeaders = new[]
+                    {
+                        "Content-Type","Authorization","X-Amz-Date","X-Amz-Security-Token","X-Amz-User-Agent","X-Api-Key"
+                    },
+                    AllowCredentials = true
+                }
+            });
+
+            // Ensure API Gateway's own 4XX/5XX errors (e.g. Forbidden, throttling, Lambda failures) include CORS,
+            // otherwise the browser hides the real error behind a CORS failure.
+            // Gateway responses can't pick from a list, so: one origin -> send it; several -> echo the caller's
+            // Origin (these responses only ever carry API Gateway's generic error message).
+            var headers = new Dictionary<string, string>
+            {
+                ["Access-Control-Allow-Origin"] = corsOrigins.Length == 1 ? $"'{corsOrigins[0]}'" : "method.request.header.Origin",
+                ["Vary"] = "'Origin'",
+                ["Access-Control-Allow-Headers"] = "'Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token'",
+                ["Access-Control-Allow-Methods"] = "'GET,POST,PUT,DELETE,OPTIONS'",
+                ["Access-Control-Allow-Credentials"] = "'true'"
+            };
+            _ = new GatewayResponse(this, $"{lambda.StackName}Cors4xx", new GatewayResponseProps
+            {
+                RestApi = api,
+                Type = ResponseType_.DEFAULT_4XX,
+                ResponseHeaders = headers
+            });
+            _ = new GatewayResponse(this, $"{lambda.StackName}Cors5xx", new GatewayResponseProps
+            {
+                RestApi = api,
+                Type = ResponseType_.DEFAULT_5XX,
+                ResponseHeaders = headers
+            });
+
+            return api;
         }
 
         internal enum LambdaTriggerType

@@ -16,7 +16,8 @@ response headers.
 
 ### How it works
 
-* `Controllers/BrokerControllerBase.cs` forwards the request to Alpaca and returns the response unchanged.
+* `Controllers/BrokerControllerBase.cs` forwards the request to Alpaca and returns the response unchanged
+  (the forwarding, error shape, `[TokenAuthorize]` and Secrets Manager code live in the shared `Mallient.Common` library).
   Every route is declared on purpose in a controller (Accounts, Trading, Funding, Journals, ...). That list is
   an allowlist: anything not declared returns 404.
 * Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
@@ -61,7 +62,7 @@ Alpaca's request and response schemas and examples, `/api` paths, and bearer aut
 * **SSE event streams** (`/v1/events/*`, `/v2/events/*`, `/v2beta1/events/*`). These are long-lived streams,
   and API Gateway with Lambda buffers responses and times out after 29s. Consume them from a long-running
   worker (for example ECS/Fargate) and publish what we need (for example over Redis pub/sub or to a queue).
-* The Market Data API (`data.alpaca.markets`) is a separate host and is not proxied.
+* The Market Data API (`data.alpaca.markets`) is a separate host, served by `MarketDataLambda` (its own API Gateway).
 
 ### API Gateway notes
 

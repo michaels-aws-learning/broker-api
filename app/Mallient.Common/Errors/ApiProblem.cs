@@ -3,7 +3,7 @@ using Amazon.Lambda.Core;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 
-namespace AlpacaLambda.Errors;
+namespace Mallient.Common.Errors;
 
 /// <summary>
 /// Builds the single error shape the API returns (RFC 9457 problem details):

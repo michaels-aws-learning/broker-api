@@ -1,250 +1,28 @@
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
 using AlpacaLambda.Alpaca;
-using AlpacaLambda.Errors;
-using Authorization;
-using Microsoft.AspNetCore.Mvc;
+using Mallient.Common.Proxy;
 
 namespace AlpacaLambda.Controllers;
 
 /// <summary>
-/// Base for controllers that expose Alpaca Broker API operations.
-///
-/// Every route is declared explicitly on a derived controller as "api/" + the exact Alpaca path, which
-/// makes the route table an allowlist: only Broker API operations we have chosen to expose are reachable.
-/// The incoming path (minus the "api" prefix), query string, JSON body and selected headers are forwarded
-/// as-is. Successful (and redirect) responses are returned unchanged; Alpaca error responses are converted
-/// to the API's standard problem-details shape (see <see cref="ApiProblem"/>) with a short generic message.
-/// Alpaca's numeric error code is kept in <c>brokerCode</c> for 4xx; its message is only logged.
+/// Base for controllers that expose Alpaca Broker API operations. Forwarding, error mapping and
+/// authorization live in <see cref="AlpacaProxyControllerBase"/>; this class supplies the Broker API client.
 /// </summary>
-[ApiController]
-[TokenAuthorize]
-[Route("api")]
-public abstract class BrokerControllerBase : ControllerBase
+public abstract class BrokerControllerBase : AlpacaProxyControllerBase
 {
-    private const string RoutePrefix = "/api/";
-
-    /// <summary>Largest upstream error body we read when building an error response.</summary>
-    private const int MaxErrorBodyBytes = 64 * 1024;
-
-    /// <summary>Request headers passed through to Alpaca.</summary>
-    private static readonly string[] ForwardedRequestHeaders = { "Idempotency-Key", "Accept" };
-
-    /// <summary>Response headers passed back from Alpaca (on success and on error).</summary>
-    private static readonly string[] ForwardedResponseHeaders = { "Location", "Retry-After", "X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset" };
+    private static readonly string[] RequestHeaders = { "Idempotency-Key", "Accept" };
 
     private readonly IAlpacaBrokerClient _client;
-    private readonly ILogger _logger;
 
     protected BrokerControllerBase(IAlpacaBrokerClient client, ILogger logger)
+        : base(logger)
     {
         _client = client;
-        _logger = logger;
     }
 
-    /// <summary>Forwards the current request to the Broker API path that mirrors this route.</summary>
-    protected async Task<IActionResult> Forward()
-    {
-        var ct = HttpContext.RequestAborted;
+    protected override string UpstreamName => "Alpaca Broker API";
 
-        // ToUriComponent keeps path values (e.g. "BTC%2FUSD") encoded exactly as received.
-        var path = Request.Path.ToUriComponent();
-        if (!path.StartsWith(RoutePrefix, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Broker routes must be under '{RoutePrefix}' (got '{path}').");
+    protected override IReadOnlyList<string> ForwardedRequestHeaders => RequestHeaders;
 
-        var upstreamUri = path[RoutePrefix.Length..] + Request.QueryString.ToUriComponent();
-        var method = new HttpMethod(Request.Method);
-
-        using var upstreamRequest = new HttpRequestMessage(method, upstreamUri);
-
-        foreach (var name in ForwardedRequestHeaders)
-        {
-            if (Request.Headers.TryGetValue(name, out var values))
-                upstreamRequest.Headers.TryAddWithoutValidation(name, values.ToArray());
-        }
-
-        if (Request.ContentLength > 0 || Request.Headers.TransferEncoding.Count > 0)
-        {
-            using var buffer = new MemoryStream();
-            await Request.Body.CopyToAsync(buffer, ct);
-            if (buffer.Length > 0)
-            {
-                var content = new ByteArrayContent(buffer.ToArray());
-                content.Headers.ContentType = MediaTypeHeaderValue.TryParse(Request.ContentType, out var ctHeader)
-                    ? ctHeader
-                    : new MediaTypeHeaderValue("application/json");
-                upstreamRequest.Content = content;
-            }
-        }
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await _client.SendAsync(upstreamRequest, ct);
-        }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
-        {
-            _logger.LogWarning("Alpaca Broker API timed out: {Method} {Path}", method, path);
-            return ApiProblem.Result(HttpContext, StatusCodes.Status504GatewayTimeout, ErrorCodes.UpstreamTimeout);
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "Alpaca Broker API request failed: {Method} {Path}", method, path);
-            return ApiProblem.Result(HttpContext, StatusCodes.Status502BadGateway, ErrorCodes.UpstreamUnavailable);
-        }
-
-        if ((int)response.StatusCode >= 400)
-        {
-            using (response)
-                return await UpstreamError(response, method, path, ct);
-        }
-
-        return new UpstreamResponseResult(response, ForwardedResponseHeaders, _logger);
-    }
-
-    /// <summary>Converts an Alpaca error response into our problem-details shape and logs it.</summary>
-    private async Task<IActionResult> UpstreamError(HttpResponseMessage response, HttpMethod method, string path, CancellationToken ct)
-    {
-        CopyHeaders(response, Response, ForwardedResponseHeaders);
-
-        var status = (int)response.StatusCode;
-        var body = await ReadErrorBody(response, ct);
-        var (brokerCode, brokerMessage) = ParseAlpacaError(body);
-        var brokerRequestId = response.Headers.TryGetValues("X-Request-ID", out var ids) ? ids.FirstOrDefault() : null;
-
-        // Alpaca 401/403 means OUR broker credentials were rejected; 5xx is Alpaca failing. Neither is the
-        // caller's fault, so don't echo Alpaca's status - log it and return a generic 502.
-        if (status >= 500 || status is 401 or 403)
-        {
-            _logger.LogError(
-                "Alpaca Broker API returned {Status} for {Method} {Path} (brokerRequestId {BrokerRequestId}, code {BrokerCode}): {BrokerMessage}",
-                status, method, path, brokerRequestId, brokerCode, brokerMessage ?? Truncate(body, 1024));
-
-            return ApiProblem.Result(HttpContext, StatusCodes.Status502BadGateway, ErrorCodes.UpstreamError);
-        }
-
-        // Other 4xx: the request itself was rejected - keep Alpaca's status. Alpaca's message is logged only;
-        // the caller gets the generic message plus Alpaca's numeric code to branch on.
-        _logger.LogInformation(
-            "Alpaca Broker API rejected {Method} {Path} with {Status} (brokerRequestId {BrokerRequestId}, code {BrokerCode}): {BrokerMessage}",
-            method, path, status, brokerRequestId, brokerCode, brokerMessage ?? Truncate(body, 1024));
-
-        return ApiProblem.Result(HttpContext, status, ErrorCodes.FromStatus(status),
-            new Dictionary<string, object?> { ["brokerCode"] = brokerCode });
-    }
-
-    private static async Task<string> ReadErrorBody(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            var buffer = new byte[MaxErrorBodyBytes];
-            var total = 0;
-            int read;
-            while (total < buffer.Length && (read = await stream.ReadAsync(buffer.AsMemory(total), ct)) > 0)
-                total += read;
-            return Encoding.UTF8.GetString(buffer, 0, total);
-        }
-        catch (Exception ex) when (ex is IOException or HttpRequestException)
-        {
-            return "";
-        }
-    }
-
-    /// <summary>Alpaca errors look like <c>{"code": 40010001, "message": "..."}</c>; anything else yields nulls.</summary>
-    internal static (long? Code, string? Message) ParseAlpacaError(string body)
-    {
-        if (string.IsNullOrWhiteSpace(body)) return (null, null);
-        try
-        {
-            using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return (null, null);
-
-            long? code = null;
-            if (doc.RootElement.TryGetProperty("code", out var c))
-            {
-                if (c.ValueKind == JsonValueKind.Number && c.TryGetInt64(out var n)) code = n;
-                else if (c.ValueKind == JsonValueKind.String && long.TryParse(c.GetString(), out n)) code = n;
-            }
-
-            string? message = doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
-                ? m.GetString()
-                : null;
-
-            return (code, string.IsNullOrWhiteSpace(message) ? null : message);
-        }
-        catch (JsonException)
-        {
-            return (null, null);
-        }
-    }
-
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max] + "…";
-
-    private static void CopyHeaders(HttpResponseMessage from, HttpResponse to, string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (from.Headers.TryGetValues(name, out var values) ||
-                from.Content.Headers.TryGetValues(name, out values))
-            {
-                to.Headers[name] = values.ToArray();
-            }
-        }
-    }
-
-    /// <summary>Streams an upstream response back to the caller and disposes it.</summary>
-    private sealed class UpstreamResponseResult : IActionResult
-    {
-        private readonly HttpResponseMessage _response;
-        private readonly string[] _headers;
-        private readonly ILogger _logger;
-
-        public UpstreamResponseResult(HttpResponseMessage response, string[] headers, ILogger logger)
-        {
-            _response = response;
-            _headers = headers;
-            _logger = logger;
-        }
-
-        public async Task ExecuteResultAsync(ActionContext context)
-        {
-            using (_response)
-            {
-                var http = context.HttpContext.Response;
-                var ct = context.HttpContext.RequestAborted;
-                http.StatusCode = (int)_response.StatusCode;
-
-                CopyHeaders(_response, http, _headers);
-
-                var contentHeaders = _response.Content.Headers;
-                if (contentHeaders.ContentType != null)
-                    http.ContentType = contentHeaders.ContentType.ToString();
-                if (contentHeaders.ContentDisposition != null)
-                    http.Headers.ContentDisposition = contentHeaders.ContentDisposition.ToString();
-
-                if (http.StatusCode is 204 or 304)
-                    return;
-
-                try
-                {
-                    await using var body = await _response.Content.ReadAsStreamAsync(ct);
-                    await body.CopyToAsync(http.Body, ct);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    // Caller disconnected; nothing to send.
-                }
-                catch (Exception ex) when (ex is IOException or HttpRequestException)
-                {
-                    // Headers are already sent, so the status can't change. Log and abort so the caller sees
-                    // a broken response rather than a silently truncated "success".
-                    _logger.LogError(ex, "Failed while streaming Alpaca Broker API response for {Method} {Path}",
-                        context.HttpContext.Request.Method, context.HttpContext.Request.Path.Value);
-                    context.HttpContext.Abort();
-                }
-            }
-        }
-    }
+    protected override Task<HttpResponseMessage> SendUpstreamAsync(HttpRequestMessage request, CancellationToken ct)
+        => _client.SendAsync(request, ct);
 }
