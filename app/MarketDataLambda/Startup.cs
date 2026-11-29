@@ -41,6 +41,24 @@ public class Startup
         // Give body-less error statuses (unknown route -> 404, wrong verb -> 405) a problem body too.
         app.UseStatusCodePages();
 
+        if (env.IsDevelopment())
+        {
+            // API docs: Swagger UI at /swagger over docs/market-data-api.openapi.json (Development only).
+            app.Map("/swagger/market-data-api.openapi.json", docs => docs.Run(context =>
+            {
+                context.Response.ContentType = "application/json";
+                return context.Response.SendFileAsync(
+                    Path.Combine(AppContext.BaseDirectory, "openapi", "market-data-api.openapi.json"));
+            }));
+            app.UseSwaggerUI(options =>
+            {
+                options.SwaggerEndpoint("/swagger/market-data-api.openapi.json", "Market Data API");
+                options.DocumentTitle = "Market Data API";
+                options.DocExpansion(Swashbuckle.AspNetCore.SwaggerUI.DocExpansion.None);
+                options.EnableTryItOutByDefault();
+            });
+        }
+
         app.UseHttpsRedirection();
 
         app.UseRouting();

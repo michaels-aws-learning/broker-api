@@ -13,6 +13,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.AspNetCoreServer" Version="9.2.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Served by Swagger UI at /swagger in Development (see Startup). -->
+    <Content Include="..\docs\market-data-api.openapi.json" Link="openapi\market-data-api.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Mallient.Common\Mallient.Common.csproj" />

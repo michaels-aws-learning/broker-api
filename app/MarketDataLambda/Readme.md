@@ -38,6 +38,24 @@ missing, extra, or has no authorization. When Alpaca adds endpoints, refresh tha
 * Forwarding, error mapping, authorization and secret loading come from the shared `Mallient.Common` library
   (also used by AlpacaLambda).
 
+### API documentation / Postman
+
+`docs/market-data-api.openapi.json` is an OpenAPI 3.1 document for this service: all 48 operations, with
+Alpaca's parameters, response schemas and examples, `/api` paths, and bearer auth (Alpaca's API-key schemes are removed).
+
+* **Postman:** Import → select the file → "Generate collection from imported APIs". Set the `baseUrl`
+  collection variable (local default `https://localhost:59035`, or the MarketData API Gateway URL including the stage) and
+  put your token in the collection's Authorization tab (Bearer Token). The token must be an Auth0 access token
+  requested with the API's audience (see `AUDIENCE`); an encrypted (JWE) token is rejected.
+* **Swagger UI:** run the app locally (`dotnet run` in `MarketDataLambda`, or F5 in Visual Studio) and open
+  https://localhost:59035/swagger. Only available in the Development environment.
+* **Regenerate** after Alpaca updates their spec:
+  ```
+  curl -o market-data-api.json https://docs.alpaca.markets/openapi/market-data-api.json
+  cd docs && dotnet run gen-market-data-openapi.cs -- ../market-data-api.json market-data-api.openapi.json
+  ```
+  Then update `MarketDataLambda.Tests/MarketDataApiOperations.txt` and the controllers for any new operations.
+
 ### Configuration (`AlpacaMarketData` section)
 
 | Key | Default | Notes |
