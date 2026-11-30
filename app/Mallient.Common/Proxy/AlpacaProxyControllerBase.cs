@@ -16,8 +16,8 @@ namespace Mallient.Common.Proxy;
 /// makes the route table an allowlist: only operations we have chosen to expose are reachable.
 /// The incoming path (minus the "api" prefix), query string, body and selected headers are forwarded
 /// as-is. Successful (and redirect) responses are returned unchanged; Alpaca error responses are converted
-/// to the API's standard problem-details shape (see <see cref="ApiProblem"/>) with a short generic message.
-/// Alpaca's numeric error code is kept in <c>brokerCode</c> for 4xx; its message is only logged.
+/// to the API's standard problem-details shape (see <see cref="ApiProblem"/>) carrying Alpaca's error:
+/// <c>detail</c>/<c>brokerMessage</c>, <c>brokerCode</c>, <c>brokerStatus</c> and <c>brokerRequestId</c>.
 /// The caller's own <c>Authorization</c> header is never forwarded; the upstream client applies Alpaca credentials.
 /// </summary>
 [ApiController]
@@ -158,7 +158,12 @@ public abstract class AlpacaProxyControllerBase : ControllerBase
         return new UpstreamResponseResult(response, ForwardedResponseHeaders, UpstreamName, _logger);
     }
 
-    /// <summary>Converts an Alpaca error response into our problem-details shape and logs it.</summary>
+    /// <summary>
+    /// Converts an Alpaca error response into our problem-details shape, carrying Alpaca's error through:
+    /// <c>detail</c> and <c>brokerMessage</c> are Alpaca's message, plus <c>brokerCode</c>, <c>brokerStatus</c> and
+    /// <c>brokerRequestId</c>. The status is Alpaca's, except 401/403 (our Alpaca credentials were rejected, not the
+    /// caller's token) which become 502 so clients don't mistake them for their own session expiring.
+    /// </summary>
     private async Task<IActionResult> UpstreamError(HttpResponseMessage response, HttpMethod method, string path, CancellationToken ct)
     {
         CopyHeaders(response, Response, ForwardedResponseHeaders);
@@ -168,25 +173,34 @@ public abstract class AlpacaProxyControllerBase : ControllerBase
         var (brokerCode, brokerMessage) = ParseAlpacaError(body);
         var brokerRequestId = response.Headers.TryGetValues("X-Request-ID", out var ids) ? ids.FirstOrDefault() : null;
 
-        // Alpaca 401/403 means OUR credentials were rejected; 5xx is Alpaca failing. Neither is the
-        // caller's fault, so don't echo Alpaca's status - log it and return a generic 502.
-        if (status >= 500 || status is 401 or 403)
+        var credentialsRejected = status is 401 or 403;
+        if (status >= 500 || credentialsRejected)
         {
             _logger.LogError(
                 "{Upstream} returned {Status} for {Method} {Path} (brokerRequestId {BrokerRequestId}, code {BrokerCode}): {BrokerMessage}",
                 UpstreamName, status, method, path, brokerRequestId, brokerCode, brokerMessage ?? Truncate(body, 1024));
-
-            return ApiProblem.Result(HttpContext, StatusCodes.Status502BadGateway, ErrorCodes.UpstreamError);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "{Upstream} rejected {Method} {Path} with {Status} (brokerRequestId {BrokerRequestId}, code {BrokerCode}): {BrokerMessage}",
+                UpstreamName, method, path, status, brokerRequestId, brokerCode, brokerMessage ?? Truncate(body, 1024));
         }
 
-        // Other 4xx: the request itself was rejected - keep Alpaca's status. Alpaca's message is logged only;
-        // the caller gets the generic message plus Alpaca's numeric code to branch on.
-        _logger.LogInformation(
-            "{Upstream} rejected {Method} {Path} with {Status} (brokerRequestId {BrokerRequestId}, code {BrokerCode}): {BrokerMessage}",
-            UpstreamName, method, path, status, brokerRequestId, brokerCode, brokerMessage ?? Truncate(body, 1024));
+        var (clientStatus, errorCode) = credentialsRejected ? (StatusCodes.Status502BadGateway, ErrorCodes.UpstreamError)
+            : status >= 500 ? (status, ErrorCodes.UpstreamError)
+            : (status, ErrorCodes.FromStatus(status));
 
-        return ApiProblem.Result(HttpContext, status, ErrorCodes.FromStatus(status),
-            new Dictionary<string, object?> { ["brokerCode"] = brokerCode });
+        // Only Alpaca's parsed JSON message is passed on; a non-JSON body (e.g. an HTML error page) is logged only.
+        return ApiProblem.Result(HttpContext, clientStatus, errorCode,
+            new Dictionary<string, object?>
+            {
+                ["brokerStatus"] = status,
+                ["brokerCode"] = brokerCode,
+                ["brokerMessage"] = brokerMessage,
+                ["brokerRequestId"] = brokerRequestId,
+            },
+            detail: brokerMessage);
     }
 
     private static async Task<string> ReadErrorBody(HttpResponseMessage response, CancellationToken ct)

@@ -152,10 +152,10 @@ public class MarketDataForwardingTests
     }
 
     [Theory]
-    [InlineData(401)] // our API keys rejected - not the caller's fault
-    [InlineData(403)]
-    [InlineData(500)]
-    public async Task UpstreamAuthOrServerErrorBecomesGeneric502(int upstreamStatus)
+    [InlineData(401, 502)] // our API credentials rejected - not the caller's token
+    [InlineData(403, 502)]
+    [InlineData(500, 500)]
+    public async Task UpstreamAuthOrServerErrorCarriesAlpacasMessage(int upstreamStatus, int expectedStatus)
     {
         var client = new FakeClient(() => new HttpResponseMessage((HttpStatusCode)upstreamStatus)
         {
@@ -166,8 +166,10 @@ public class MarketDataForwardingTests
         var result = Assert.IsType<ObjectResult>(await Controller<NewsController>(http, client).GetNews());
         var problem = Assert.IsAssignableFrom<ProblemDetails>(result.Value);
 
-        Assert.Equal(502, problem.Status);
+        Assert.Equal(expectedStatus, problem.Status);
         Assert.Equal(ErrorCodes.UpstreamError, problem.Extensions["errorCode"]);
+        Assert.Equal("forbidden.", problem.Detail);
+        Assert.Equal(upstreamStatus, problem.Extensions["brokerStatus"]);
     }
 
     [Fact]
@@ -185,7 +187,8 @@ public class MarketDataForwardingTests
         Assert.Equal(422, problem.Status);
         Assert.Equal(ErrorCodes.ValidationFailed, problem.Extensions["errorCode"]);
         Assert.Equal(42210000L, problem.Extensions["brokerCode"]);
-        Assert.Equal(ErrorCodes.Message(ErrorCodes.ValidationFailed), problem.Detail);
+        Assert.Equal("invalid symbol", problem.Detail);
+        Assert.Equal("invalid symbol", problem.Extensions["brokerMessage"]);
     }
 
     [Fact]

@@ -61,7 +61,10 @@ var problem = new JsonObject
                 ["detail"] = new JsonObject { ["type"] = "string" },
                 ["instance"] = new JsonObject { ["type"] = "string" },
                 ["errorCode"] = new JsonObject { ["type"] = "string" },
-                ["brokerCode"] = new JsonObject { ["type"] = "integer", ["description"] = "Alpaca's numeric error code (4xx only), when Alpaca returned one." },
+                ["brokerCode"] = new JsonObject { ["type"] = "integer", ["description"] = "Alpaca's numeric error code, when Alpaca returned one." },
+                ["brokerMessage"] = new JsonObject { ["type"] = "string", ["description"] = "Alpaca's error message (also in detail), when Alpaca returned one." },
+                ["brokerStatus"] = new JsonObject { ["type"] = "integer", ["description"] = "The HTTP status Alpaca returned (Alpaca 401/403 are sent to the client as 502)." },
+                ["brokerRequestId"] = new JsonObject { ["type"] = "string", ["description"] = "Alpaca's X-Request-ID, for support requests to Alpaca." },
                 ["traceId"] = new JsonObject { ["type"] = "string" },
                 ["requestId"] = new JsonObject { ["type"] = "string" }
             }

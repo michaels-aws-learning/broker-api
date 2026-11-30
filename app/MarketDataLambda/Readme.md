@@ -11,7 +11,8 @@ Every operation is available at `/api` + the Alpaca path, for example:
 
 Query strings, response bodies and status codes are Alpaca's own, so the
 [Alpaca reference](https://docs.alpaca.markets/reference/stockbars) is the contract. Errors use the same
-problem-details shape as AlpacaLambda (`errorCode`, `traceId`, `requestId`, plus `brokerCode` for Alpaca 4xx codes).
+problem-details shape as AlpacaLambda (`errorCode`, `traceId`, `requestId`); errors from Alpaca also carry
+Alpaca's message in `detail`/`brokerMessage`, plus `brokerCode`, `brokerStatus` and `brokerRequestId`.
 
 ### Exposed operations (48)
 
