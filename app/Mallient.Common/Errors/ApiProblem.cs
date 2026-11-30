@@ -44,13 +44,14 @@ public static class ApiProblem
     }
 
     /// <summary>
-    /// Creates an error result for returning from an action or filter. The <c>detail</c> is always the
-    /// short generic message for <paramref name="errorCode"/>; log anything more specific instead.
+    /// Creates an error result for returning from an action or filter. The <c>detail</c> is the short generic
+    /// message for <paramref name="errorCode"/> unless <paramref name="detail"/> is given. Only pass a detail that is
+    /// safe to show callers (e.g. the brokerage's own error message), never exception text.
     /// </summary>
     public static ObjectResult Result(
-        HttpContext http, int status, string errorCode, IReadOnlyDictionary<string, object?>? extensions = null)
+        HttpContext http, int status, string errorCode, IReadOnlyDictionary<string, object?>? extensions = null, string? detail = null)
     {
-        var detail = ErrorCodes.Message(errorCode);
+        detail = string.IsNullOrWhiteSpace(detail) ? ErrorCodes.Message(errorCode) : detail;
         var factory = http.RequestServices?.GetService<ProblemDetailsFactory>();
         var problem = factory?.CreateProblemDetails(http, status, detail: detail)
                       ?? new ProblemDetails { Status = status, Detail = detail, Instance = http.Request.Path };

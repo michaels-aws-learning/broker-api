@@ -122,34 +122,51 @@ public class BrokerForwardingTests
     }
 
     [Fact]
-    public async Task UpstreamClientErrorBecomesGenericProblemWithBrokerCode()
+    public async Task UpstreamClientErrorPassesAlpacasErrorThrough()
     {
         var client = new FakeBrokerClient(() => AlpacaError(422, "{\"code\":42210000,\"message\":\"qty is required\"}"));
 
         var problem = await InvokeForProblem(client);
 
         Assert.Equal(422, problem.Status);
-        Assert.Equal(ErrorCodes.Message(ErrorCodes.ValidationFailed), problem.Detail);
+        Assert.Equal("qty is required", problem.Detail);
         Assert.Equal("validation_failed", problem.Extensions["errorCode"]);
+        Assert.Equal(422, problem.Extensions["brokerStatus"]);
         Assert.Equal(42210000L, problem.Extensions["brokerCode"]);
-        Assert.False(problem.Extensions.ContainsKey("brokerRequestId"));
+        Assert.Equal("qty is required", problem.Extensions["brokerMessage"]);
+        Assert.Equal("alpaca-req-1", problem.Extensions["brokerRequestId"]);
     }
 
     [Theory]
     [InlineData(500)]
     [InlineData(503)]
-    [InlineData(401)] // our broker credentials rejected - not the caller's fault
-    [InlineData(403)]
-    public async Task UpstreamServerOrAuthErrorBecomesGeneric502(int upstreamStatus)
+    public async Task UpstreamServerErrorKeepsAlpacasStatusAndError(int upstreamStatus)
     {
         var client = new FakeBrokerClient(() => AlpacaError(upstreamStatus, "{\"code\":50010000,\"message\":\"internal db failure\"}"));
 
         var problem = await InvokeForProblem(client);
 
+        Assert.Equal(upstreamStatus, problem.Status);
+        Assert.Equal("upstream_error", problem.Extensions["errorCode"]);
+        Assert.Equal("internal db failure", problem.Detail);
+        Assert.Equal(50010000L, problem.Extensions["brokerCode"]);
+        Assert.Equal(upstreamStatus, problem.Extensions["brokerStatus"]);
+    }
+
+    [Theory]
+    [InlineData(401)] // our broker credentials rejected - not the caller's token
+    [InlineData(403)]
+    public async Task UpstreamAuthErrorBecomes502WithAlpacasError(int upstreamStatus)
+    {
+        var client = new FakeBrokerClient(() => AlpacaError(upstreamStatus, "{\"code\":40110000,\"message\":\"request is not authorized\"}"));
+
+        var problem = await InvokeForProblem(client);
+
         Assert.Equal(502, problem.Status);
         Assert.Equal("upstream_error", problem.Extensions["errorCode"]);
-        Assert.Equal(ErrorCodes.Message(ErrorCodes.UpstreamError), problem.Detail);
-        Assert.False(problem.Extensions.ContainsKey("brokerCode"));
+        Assert.Equal("request is not authorized", problem.Detail);
+        Assert.Equal(40110000L, problem.Extensions["brokerCode"]);
+        Assert.Equal(upstreamStatus, problem.Extensions["brokerStatus"]);
     }
 
     [Fact]
@@ -164,7 +181,9 @@ public class BrokerForwardingTests
 
         Assert.Equal(404, problem.Status);
         Assert.Equal("not_found", problem.Extensions["errorCode"]);
-        Assert.False(string.IsNullOrEmpty(problem.Detail));
+        // A non-JSON body is not echoed: generic message, no brokerMessage.
+        Assert.Equal(ErrorCodes.Message(ErrorCodes.NotFound), problem.Detail);
+        Assert.False(problem.Extensions.ContainsKey("brokerMessage"));
     }
 
     [Fact]
