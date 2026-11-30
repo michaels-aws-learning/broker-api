@@ -42,8 +42,7 @@ public sealed class TokenAuthorizeAttribute : Attribute, IAsyncAuthorizationFilt
     public const string AccountIdRouteKey = "account_id";
 
     /// <summary>Token claim carrying the caller's brokerage account id (or ids, as a JSON array or comma-separated).</summary>
-    public string AccountIdClaimType { get; init; } =
-        Environment.GetEnvironmentVariable("ACCOUNT_ID_CLAIM") ?? "https://mallient.com/account_id";
+    public string AccountIdClaimType { get; init; } = "https://wsmonday.com/alpaca_account_id";
 
     // ---- OIDC config cache (ConfigurationManager caches and refreshes the discovery doc / JWKS itself) ----
     private static readonly object _sync = new();
