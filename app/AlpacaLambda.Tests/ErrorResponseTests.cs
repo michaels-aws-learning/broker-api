@@ -15,6 +15,8 @@ namespace AlpacaLambda.Tests;
 /// <summary>End-to-end checks (through the real Lambda + ASP.NET Core pipeline) that errors share one shape.</summary>
 public class ErrorResponseTests
 {
+    private const string AccountPath = "/api/v1/accounts/2f6b1a64-6f7e-4a4c-9c1b-0d2b8c1e5a11";
+
     private static async Task<(APIGatewayProxyResponse response, JsonElement problem)> Send(
         string method, string path, IDictionary<string, string>? headers = null)
     {
@@ -49,17 +51,17 @@ public class ErrorResponseTests
     [Fact]
     public async Task MissingTokenReturns401Problem()
     {
-        var (response, problem) = await Send("GET", "/api/v1/accounts");
+        var (response, problem) = await Send("GET", AccountPath);
 
         AssertProblem(response, problem, 401, ErrorCodes.Unauthorized);
-        Assert.Equal("/api/v1/accounts", problem.GetProperty("instance").GetString());
+        Assert.Equal(AccountPath, problem.GetProperty("instance").GetString());
         Assert.Equal("Bearer", response.MultiValueHeaders["WWW-Authenticate"][0]);
     }
 
     [Fact]
     public async Task MalformedTokenReturns401InvalidTokenProblem()
     {
-        var (response, problem) = await Send("GET", "/api/v1/accounts",
+        var (response, problem) = await Send("GET", AccountPath,
             new Dictionary<string, string> { ["Authorization"] = "Bearer not-a-jwt" });
 
         AssertProblem(response, problem, 401, ErrorCodes.InvalidToken);
@@ -71,7 +73,7 @@ public class ErrorResponseTests
         // Shape of the opaque token Auth0 issues when no audience is requested: JWE, alg "dir", empty key segment.
         const string jwe = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIiwiaXNzIjoiaHR0cHM6Ly9leGFtcGxlLmF1dGgwLmNvbS8ifQ..aXY.Y2lwaGVy.dGFn";
 
-        var (response, problem) = await Send("GET", "/api/v1/accounts",
+        var (response, problem) = await Send("GET", AccountPath,
             new Dictionary<string, string> { ["Authorization"] = "Bearer " + jwe });
 
         AssertProblem(response, problem, 401, ErrorCodes.InvalidToken);
@@ -98,7 +100,7 @@ public class ErrorResponseTests
             .AddProblemDetails(o => o.CustomizeProblemDetails = ApiProblem.Customize)
             .BuildServiceProvider();
         var http = new DefaultHttpContext { RequestServices = services };
-        http.Request.Path = "/api/v1/accounts";
+        http.Request.Path = AccountPath;
         var body = new MemoryStream();
         http.Response.Body = body;
 

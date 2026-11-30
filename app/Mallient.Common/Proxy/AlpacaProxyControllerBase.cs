@@ -53,7 +53,14 @@ public abstract class AlpacaProxyControllerBase : ControllerBase
     protected abstract Task<HttpResponseMessage> SendUpstreamAsync(HttpRequestMessage request, CancellationToken ct);
 
     /// <summary>Forwards the current request to the upstream path that mirrors this route.</summary>
-    protected async Task<IActionResult> Forward()
+    protected Task<IActionResult> Forward() => Forward(onSuccess: null);
+
+    /// <summary>
+    /// Forwards the current request, and on a successful (2xx) upstream response hands the buffered body to
+    /// <paramref name="onSuccess"/> before replying. The callback returns null to pass the upstream response
+    /// through unchanged, or a result (e.g. a problem) to send instead. Upstream errors never reach the callback.
+    /// </summary>
+    protected async Task<IActionResult> Forward(Func<byte[], CancellationToken, Task<IActionResult?>>? onSuccess)
     {
         var ct = HttpContext.RequestAborted;
 
@@ -107,6 +114,45 @@ public abstract class AlpacaProxyControllerBase : ControllerBase
         {
             using (response)
                 return await UpstreamError(response, method, path, ct);
+        }
+
+        if (onSuccess != null && (int)response.StatusCode is >= 200 and < 300)
+        {
+            byte[] body;
+            try
+            {
+                body = await response.Content.ReadAsByteArrayAsync(ct);
+            }
+            catch (Exception ex) when (ex is IOException or HttpRequestException)
+            {
+                response.Dispose();
+                _logger.LogError(ex, "Failed reading {Upstream} response for {Method} {Path}", UpstreamName, method, path);
+                return ApiProblem.Result(HttpContext, StatusCodes.Status502BadGateway, ErrorCodes.UpstreamUnavailable);
+            }
+
+            IActionResult? replacement;
+            try
+            {
+                replacement = await onSuccess(body, ct);
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
+
+            if (replacement != null)
+            {
+                response.Dispose();
+                return replacement;
+            }
+
+            // The original content stream is consumed: send the buffered bytes with the same content headers.
+            var buffered = new ByteArrayContent(body);
+            foreach (var header in response.Content.Headers)
+                buffered.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            response.Content.Dispose();
+            response.Content = buffered;
         }
 
         return new UpstreamResponseResult(response, ForwardedResponseHeaders, UpstreamName, _logger);

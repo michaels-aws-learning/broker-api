@@ -3,13 +3,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AlpacaLambda.Controllers;
 
-/// <summary>Funding wallets (Alpaca v1beta).</summary>
+/// <summary>Funding wallets (Alpaca v1beta). Batch creation across accounts is intentionally omitted.</summary>
 public sealed class FundingWalletsController(IAlpacaBrokerClient client, ILogger<FundingWalletsController> logger)
     : BrokerControllerBase(client, logger)
 {
     private const string Wallet = "v1beta/accounts/{account_id}/funding_wallet";
 
-    [HttpPost("v1beta/accounts/funding_wallet")] public Task<IActionResult> BatchCreateFundingWallets() => Forward();
     [HttpGet(Wallet)] public Task<IActionResult> GetFundingWallet() => Forward();
     [HttpPost(Wallet)] public Task<IActionResult> CreateFundingWallet() => Forward();
     [HttpGet(Wallet + "/funding_details")] public Task<IActionResult> GetFundingDetails() => Forward();

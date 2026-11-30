@@ -25,6 +25,11 @@ public static class ErrorCodes
     public const string ServiceUnavailable = "service_unavailable";
     public const string AuthServiceUnavailable = "auth_service_unavailable";
 
+    /// <summary>409: the caller's profile is already linked to a brokerage account.</summary>
+    public const string AccountAlreadyExists = "account_already_exists";
+    /// <summary>502: the brokerage account was created but could not be saved to the caller's profile.</summary>
+    public const string AccountLinkFailed = "account_link_failed";
+
     /// <summary>
     /// The short, client-safe message returned in <c>detail</c> for each code. Responses never include
     /// exception text or upstream messages; those go to the logs only.
@@ -46,6 +51,8 @@ public static class ErrorCodes
         UpstreamTimeout => "The brokerage service did not respond in time.",
         ServiceUnavailable => "The service is temporarily unavailable.",
         AuthServiceUnavailable => "Authentication is temporarily unavailable.",
+        AccountAlreadyExists => "A brokerage account already exists for this user.",
+        AccountLinkFailed => "The brokerage account was created but could not be linked to your profile. Please contact support; do not retry.",
         InternalError => "An unexpected error occurred.",
         _ => "The request could not be completed.",
     };

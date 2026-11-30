@@ -1,4 +1,5 @@
 using AlpacaLambda.Alpaca;
+using AlpacaLambda.Auth0;
 using Mallient.Common.Errors;
 
 namespace AlpacaLambda;
@@ -20,6 +21,7 @@ public class Startup
         services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblem.Customize);
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddAlpacaBroker(Configuration);
+        services.AddAuth0Management(Configuration);
 
         // CORS for the real (proxied) responses. API Gateway only answers the OPTIONS preflight;
         // every other response comes from here, so the browser needs the headers on these too.

@@ -1,5 +1,6 @@
 // Builds our service's OpenAPI document from Alpaca's Broker API spec.
-// Usage: dotnet run gen-openapi.cs -- <alpaca-spec.json> <output.json>
+// Usage: dotnet run gen-openapi.cs -- <alpaca-spec.json> <output.json> [operations.txt]
+// operations.txt (../AlpacaLambda.Tests/BrokerApiOperations.txt) limits the output to the operations we expose.
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -8,6 +9,9 @@ var spec = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 var sourceVersion = spec["info"]?["version"]?.GetValue<string>() ?? "unknown";
 var methods = new[] { "get", "post", "put", "patch", "delete" };
 var eventPath = new Regex(@"^/v\d\w*/events/");
+var allowed = args.Length > 2
+    ? File.ReadAllLines(args[2]).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')).ToHashSet()
+    : null;
 
 spec["info"] = new JsonObject
 {
@@ -18,9 +22,11 @@ spec["info"] = new JsonObject
         $"(spec v{sourceVersion}) at `/api` + the Alpaca path, e.g. `POST /api/v1/accounts` -> `POST /v1/accounts`. " +
         "Request/response bodies, query parameters, status codes and errors are Alpaca's own.\n\n" +
         "**Authentication:** send your platform access token as `Authorization: Bearer <token>`. " +
-        "Alpaca credentials are applied server-side; never send them from clients.\n\n" +
-        "**Idempotency:** an `Idempotency-Key` request header is forwarded to Alpaca (supported on transfers, journals, instant funding and tokenization).\n\n" +
-        "**Not available:** SSE event streams (`/v1/events/*`, `/v2/events/*`) and the Market Data API."
+        "Alpaca credentials are applied server-side; never send them from clients. " +
+        "Routes with an `{account_id}` only accept the account id(s) carried in your token; any other account returns 403.\n\n" +
+        "**Idempotency:** an `Idempotency-Key` request header is forwarded to Alpaca (supported on transfers and tokenization).\n\n" +
+        "**Not available:** list-all and firm-wide routes (e.g. `GET /v1/accounts`, journals, instant funding, JIT funding, " +
+        "rebalancing, EOD reports), SSE event streams (`/v1/events/*`, `/v2/events/*`) and the Market Data API."
 };
 
 spec["servers"] = new JsonArray(new JsonObject
@@ -71,6 +77,11 @@ foreach (var (path, item) in spec["paths"]!.AsObject().ToList())
     foreach (var method in methods)
     {
         if (pathItem[method] is not JsonObject op) continue;
+        if (allowed != null && !allowed.Contains($"{method.ToUpperInvariant()} {path}"))
+        {
+            pathItem.Remove(method); // not exposed by this service
+            continue;
+        }
         count++;
         op.Remove("security"); // inherit global BearerAuth
         foreach (var t in op["tags"]?.AsArray() ?? new JsonArray()) usedTags.Add(t!.GetValue<string>());
@@ -78,11 +89,11 @@ foreach (var (path, item) in spec["paths"]!.AsObject().ToList())
         var responses = op["responses"] as JsonObject ?? new JsonObject();
         op["responses"] = responses;
         responses.TryAdd("401", new JsonObject { ["description"] = "Missing or invalid bearer token." });
-        responses.TryAdd("403", new JsonObject { ["description"] = "Token lacks the required permission." });
+        responses.TryAdd("403", new JsonObject { ["description"] = "Token lacks the required permission, or the {account_id} is not the caller's account." });
         responses.TryAdd("502", new JsonObject { ["description"] = "Alpaca Broker API is unreachable.", ["content"] = problem.DeepClone() });
         responses.TryAdd("504", new JsonObject { ["description"] = "Alpaca Broker API timed out.", ["content"] = problem.DeepClone() });
     }
-    newPaths["/api" + path] = pathItem;
+    if (methods.Any(m => pathItem[m] != null)) newPaths["/api" + path] = pathItem;
 }
 spec["paths"] = newPaths;
 
