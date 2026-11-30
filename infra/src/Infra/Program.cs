@@ -16,6 +16,7 @@ namespace Infra
             string dbcredentials = (string)app.Node.TryGetContext("dbcredentials") ?? "";
             string SecretName = (string)app.Node.TryGetContext("secretName") ?? "";
             string auth0url = (string)app.Node.TryGetContext("auth0url") ?? "";
+            string auth0ManagementSecretName = (string)app.Node.TryGetContext("auth0ManagementSecretName") ?? "";
 
             // Normalize environment name
             string env = environmentInput.ToLower() switch
@@ -39,7 +40,8 @@ namespace Infra
                 { "DB_CREDENTIALS", dbcredentials },
                 { "Auth0_URL", auth0url },
                 { "CORS_ORIGINS", (string)app.Node.TryGetContext("corsOrigins") ?? "" },
-                { "SECRET_NAME", SecretName }
+                { "SECRET_NAME", SecretName },
+                { "Auth0_MANAGEMENT_SECRET_NAME", auth0ManagementSecretName }
 
                 // add other environment variables as needed
             };
