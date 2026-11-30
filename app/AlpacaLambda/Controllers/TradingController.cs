@@ -18,12 +18,12 @@ public sealed class TradingController(IAlpacaBrokerClient client, ILogger<Tradin
     [HttpPost(Account + "/orders/estimation")] public Task<IActionResult> EstimateOrder() => Forward();
     [HttpGet(Account + "/orders:by_client_order_id")] public Task<IActionResult> GetOrderByClientOrderId() => Forward();
 
-    [HttpGet(Account + "/positions")] public Task<IActionResult> ListPositions() => Forward();
-    [HttpDelete(Account + "/positions")] public Task<IActionResult> CloseAllPositions() => Forward();
-    [HttpGet(Account + "/positions/{symbol_or_asset_id}")] public Task<IActionResult> GetPosition() => Forward();
-    [HttpDelete(Account + "/positions/{symbol_or_asset_id}")] public Task<IActionResult> ClosePosition() => Forward();
-    [HttpPost(Account + "/positions/{symbol_or_contract_id}/exercise")] public Task<IActionResult> ExerciseOption() => Forward();
-    [HttpPost(Account + "/positions/{symbol_or_contract_id}/do-not-exercise")] public Task<IActionResult> DoNotExerciseOption() => Forward();
+    [HttpGet(Account + "/position")] public Task<IActionResult> ListPositions() => Forward();
+    [HttpDelete(Account + "/position")] public Task<IActionResult> CloseAllPositions() => Forward();
+    [HttpGet(Account + "/position/{symbol_or_asset_id}")] public Task<IActionResult> GetPosition() => Forward();
+    [HttpDelete(Account + "/position/{symbol_or_asset_id}")] public Task<IActionResult> ClosePosition() => Forward();
+    [HttpPost(Account + "/position/{symbol_or_contract_id}/exercise")] public Task<IActionResult> ExerciseOption() => Forward();
+    [HttpPost(Account + "/position/{symbol_or_contract_id}/do-not-exercise")] public Task<IActionResult> DoNotExerciseOption() => Forward();
 
     [HttpGet(Account + "/limits")] public Task<IActionResult> GetTradingLimits() => Forward();
     [HttpPatch(Account + "/account/configurations")] public Task<IActionResult> UpdateAccountConfigurations() => Forward();
