@@ -11,8 +11,8 @@ DELETE /v1/accounts/{account_id}/transfers/{transfer_id}
 DELETE /v1/accounts/{account_id}/wallets/whitelists/{whitelisted_address_id}
 DELETE /v1/trading/accounts/{account_id}/orders
 DELETE /v1/trading/accounts/{account_id}/orders/{order_id}
-DELETE /v1/trading/accounts/{account_id}/positions
-DELETE /v1/trading/accounts/{account_id}/positions/{symbol_or_asset_id}
+DELETE /v1/trading/accounts/{account_id}/position
+DELETE /v1/trading/accounts/{account_id}/position/{symbol_or_asset_id}
 DELETE /v1/trading/accounts/{account_id}/watchlists/{watchlist_id}
 DELETE /v1/trading/accounts/{account_id}/watchlists/{watchlist_id}/{symbol}
 DELETE /v1beta/accounts/{account_id}/funding_wallet/recipient_bank
@@ -57,8 +57,8 @@ GET /v1/trading/accounts/{account_id}/limits
 GET /v1/trading/accounts/{account_id}/orders
 GET /v1/trading/accounts/{account_id}/orders/{order_id}
 GET /v1/trading/accounts/{account_id}/orders:by_client_order_id
-GET /v1/trading/accounts/{account_id}/positions
-GET /v1/trading/accounts/{account_id}/positions/{symbol_or_asset_id}
+GET /v1/trading/accounts/{account_id}/position
+GET /v1/trading/accounts/{account_id}/position/{symbol_or_asset_id}
 GET /v1/trading/accounts/{account_id}/watchlists
 GET /v1/trading/accounts/{account_id}/watchlists/{watchlist_id}
 GET /v1/wallets/fees/estimate
@@ -100,8 +100,8 @@ POST /v1/oauth/token
 POST /v1/testing/incoming_wires
 POST /v1/trading/accounts/{account_id}/orders
 POST /v1/trading/accounts/{account_id}/orders/estimation
-POST /v1/trading/accounts/{account_id}/positions/{symbol_or_contract_id}/do-not-exercise
-POST /v1/trading/accounts/{account_id}/positions/{symbol_or_contract_id}/exercise
+POST /v1/trading/accounts/{account_id}/position/{symbol_or_contract_id}/do-not-exercise
+POST /v1/trading/accounts/{account_id}/position/{symbol_or_contract_id}/exercise
 POST /v1/trading/accounts/{account_id}/watchlists
 POST /v1/trading/accounts/{account_id}/watchlists/{watchlist_id}
 POST /v1beta/accounts/{account_id}/funding_wallet
