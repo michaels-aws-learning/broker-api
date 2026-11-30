@@ -131,4 +131,5 @@ jobs:
                   --context audience=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
                   --context apiaudience=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
                   --context auth0url=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
+                  --context secretName=${{ github.ref == 'refs/heads/main' && 'AlpacaClientCredentials' || 'AlpacaClientCredentials' }} \
                   --context corsOrigins=${{ github.ref == 'refs/heads/main' && 'https://app.wsmonday.com' || 'https://app-dev.wsmonday.com,http://localhost:5173' }} \
