@@ -192,7 +192,8 @@ public class MarketDataForwardingTests
     public async Task AuthHandlerAddsApiKeyHeadersAndStripsAuthorization()
     {
         var inner = new RecordingHandler();
-        using var invoker = new HttpMessageInvoker(new AlpacaMarketDataAuthHandler(new FakeCredentials()) { InnerHandler = inner });
+        var options = Options.Create(new AlpacaMarketDataOptions { AuthScheme = AlpacaAuthScheme.Headers });
+        using var invoker = new HttpMessageInvoker(new AlpacaMarketDataAuthHandler(new FakeCredentials(), options) { InnerHandler = inner });
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://data.alpaca.markets/v2/stocks/bars");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token");
         request.Headers.TryAddWithoutValidation(AlpacaMarketDataAuthHandler.KeyIdHeader, "spoofed");
@@ -202,6 +203,122 @@ public class MarketDataForwardingTests
         Assert.Null(inner.Request!.Headers.Authorization);
         Assert.Equal("key-id", inner.Request.Headers.GetValues("APCA-API-KEY-ID").Single());
         Assert.Equal("secret-key", inner.Request.Headers.GetValues("APCA-API-SECRET-KEY").Single());
+    }
+
+    [Fact]
+    public async Task AuthHandlerSendsBasicAuthForBrokerKeysAndDropsCallerCredentials()
+    {
+        var inner = new RecordingHandler();
+        var options = Options.Create(new AlpacaMarketDataOptions { AuthScheme = AlpacaAuthScheme.Basic });
+        using var invoker = new HttpMessageInvoker(new AlpacaMarketDataAuthHandler(new FakeCredentials(), options) { InnerHandler = inner });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://data.sandbox.alpaca.markets/v2/stocks/bars");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token");
+        request.Headers.TryAddWithoutValidation(AlpacaMarketDataAuthHandler.KeyIdHeader, "spoofed");
+        request.Headers.TryAddWithoutValidation(AlpacaMarketDataAuthHandler.SecretKeyHeader, "spoofed");
+
+        using var _ = await invoker.SendAsync(request, default);
+
+        var auth = inner.Request!.Headers.Authorization!;
+        Assert.Equal("Basic", auth.Scheme);
+        Assert.Equal("key-id:secret-key", Encoding.UTF8.GetString(Convert.FromBase64String(auth.Parameter!)));
+        Assert.False(inner.Request.Headers.Contains(AlpacaMarketDataAuthHandler.KeyIdHeader));
+        Assert.False(inner.Request.Headers.Contains(AlpacaMarketDataAuthHandler.SecretKeyHeader));
+    }
+
+    [Fact]
+    public void ShippedConfigurationUsesSandboxOAuth()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"))
+            .Build();
+        var options = new AlpacaMarketDataOptions();
+        config.GetSection(AlpacaMarketDataOptions.SectionName).Bind(options);
+
+        // Sandbox Broker credentials are OAuth2 client credentials: the token server must be the sandbox one too.
+        Assert.Equal(AlpacaMarketDataOptions.SandboxBaseUrl, options.BaseUrl);
+        Assert.Equal(AlpacaAuthScheme.OAuth, options.AuthScheme);
+        Assert.Equal(Mallient.Common.Alpaca.AlpacaOAuthTokenProvider.SandboxAuthUrl, options.AuthUrl);
+    }
+
+    /// <summary>Fake Alpaca: the auth server issues a token; the Market Data API records what it receives.</summary>
+    private sealed class FakeAlpaca : HttpMessageHandler
+    {
+        public List<string> TokenForms { get; } = new();
+        public List<Uri> TokenUrls { get; } = new();
+        public HttpRequestMessage? DataRequest { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/oauth2/token"))
+            {
+                TokenUrls.Add(request.RequestUri);
+                TokenForms.Add(await request.Content!.ReadAsStringAsync(ct));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"access_token\":\"md-token\",\"expires_in\":899,\"token_type\":\"Bearer\"}", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            DataRequest = request;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    private sealed class FakeFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    [Fact]
+    public async Task OAuthSchemeSendsBearerTokenIssuedFromClientCredentials()
+    {
+        var alpaca = new FakeAlpaca();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddLogging();
+        services.AddAlpacaMarketData(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AlpacaMarketData:BaseUrl"] = AlpacaMarketDataOptions.SandboxBaseUrl,
+                ["AlpacaMarketData:AuthScheme"] = "OAuth",
+                ["AlpacaMarketData:AuthUrl"] = Mallient.Common.Alpaca.AlpacaOAuthTokenProvider.SandboxAuthUrl,
+                ["AlpacaMarketData:ClientId"] = "client-id",
+                ["AlpacaMarketData:ClientSecret"] = "client-secret",
+            })
+            .Build());
+        // Token requests go to the fake auth server instead of the network.
+        services.AddSingleton<IHttpClientFactory>(new FakeFactory(alpaca));
+        using var sp = services.BuildServiceProvider();
+
+        var auth = AlpacaMarketDataServiceCollectionExtensions.CreateAuthHandler(sp);
+        auth.InnerHandler = alpaca;
+        using var invoker = new HttpMessageInvoker(auth);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://data.sandbox.alpaca.markets/v2/stocks/bars?symbols=AAPL");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token");
+
+        using var _ = await invoker.SendAsync(request, default);
+
+        Assert.Equal("https://authx.sandbox.alpaca.markets/v1/oauth2/token", Assert.Single(alpaca.TokenUrls).ToString());
+        var form = Assert.Single(alpaca.TokenForms);
+        Assert.Contains("grant_type=client_credentials", form);
+        Assert.Contains("client_id=client-id", form);
+        Assert.Contains("client_secret=client-secret", form);
+
+        var sent = alpaca.DataRequest!.Headers.Authorization!;
+        Assert.Equal("Bearer", sent.Scheme);
+        Assert.Equal("md-token", sent.Parameter);
+        Assert.False(alpaca.DataRequest.Headers.Contains(AlpacaMarketDataAuthHandler.KeyIdHeader));
+    }
+
+    [Fact]
+    public async Task OAuthSchemeRequiresClientCredentials()
+    {
+        var provider = new AlpacaMarketDataCredentialsProvider(Options.Create(new AlpacaMarketDataOptions
+        {
+            AuthScheme = AlpacaAuthScheme.OAuth, ApiKeyId = "key-id", ApiSecretKey = "secret-key",
+        }));
+
+        // A key pair is not usable for OAuth; with no ClientId/ClientSecret (and no secret) this is a configuration error.
+        await Assert.ThrowsAsync<UpstreamConfigurationException>(() => provider.GetAsync().AsTask());
     }
 
     [Fact]

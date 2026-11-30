@@ -36,7 +36,13 @@ missing, extra, or has no authorization. When Alpaca adds endpoints, refresh tha
 * Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
 * Request headers forwarded to Alpaca: `Accept` and `End-User-Id` (optional UUID that lets Alpaca report usage
   per end user; not used for auth). Everything else, including `Authorization`, is dropped.
-* `Alpaca/AlpacaMarketDataAuthHandler` adds `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` to every upstream request.
+* Alpaca auth depends on `AuthScheme` (it must match the kind of credentials you have):
+  * `OAuth` (Broker API OAuth2 client credentials, what our sandbox Broker account and AlpacaLambda use): the shared
+    `Mallient.Common.Alpaca.AlpacaOAuthTokenProvider` exchanges the client ID/secret at `AuthUrl` for an access token
+    (cached, renewed before expiry), and `AlpacaBearerAuthHandler` sends `Authorization: Bearer <token>`. A 401 drops
+    the token and retries once with a fresh one.
+  * `Basic` (legacy Broker key/secret): `Authorization: Basic base64(key:secret)`.
+  * `Headers` (Trading API keys): `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY`.
 * Forwarding, error mapping, authorization and secret loading come from the shared `Mallient.Common` library
   (also used by AlpacaLambda).
 
@@ -62,9 +68,12 @@ Alpaca's parameters, response schemas and examples, `/api` paths, and bearer aut
 
 | Key | Default | Notes |
 |---|---|---|
-| `BaseUrl` | `https://data.alpaca.markets` | `https://data.sandbox.alpaca.markets` is for Broker API sandbox keys |
-| `SecretName` | `AlpacaMarketDataCredentials` | Secrets Manager secret JSON: `{ "ApiKeyId": "...", "ApiSecretKey": "..." }`. Set by the CDK stack too |
-| `ApiKeyId` / `ApiSecretKey` | none | Takes priority over the secret. Local dev: user-secrets or env vars `AlpacaMarketData__ApiKeyId` / `AlpacaMarketData__ApiSecretKey` |
+| `BaseUrl` | `https://data.alpaca.markets` | `https://data.sandbox.alpaca.markets` is for Broker API sandbox credentials (set in `appsettings.json`) |
+| `AuthScheme` | `Headers` | `OAuth` for Broker OAuth2 client credentials (set in `appsettings.json`), `Basic` for legacy Broker key/secret, `Headers` for Trading API keys |
+| `AuthUrl` | `https://authx.alpaca.markets/v1` | OAuth2 token server for `OAuth`. Must match `BaseUrl`: sandbox is `https://authx.sandbox.alpaca.markets/v1` (set in `appsettings.json`) |
+| `SecretName` | `AlpacaMarketDataCredentials` | Secrets Manager secret JSON: `{ "ClientId": "...", "ClientSecret": "..." }` for `OAuth`, `{ "ApiKeyId": "...", "ApiSecretKey": "..." }` otherwise. Set by the CDK stack too |
+| `ClientId` / `ClientSecret` | none | `OAuth` only. Takes priority over the secret. Local dev: user-secrets or env vars `AlpacaMarketData__ClientId` / `AlpacaMarketData__ClientSecret` |
+| `ApiKeyId` / `ApiSecretKey` | none | `Basic` / `Headers` only. Takes priority over the secret. Local dev: env vars `AlpacaMarketData__ApiKeyId` / `AlpacaMarketData__ApiSecretKey` |
 | `Region` | `us-east-1` | Secrets Manager region |
 | `TimeoutSeconds` | `25` | Kept below the 29s API Gateway limit |
 
@@ -72,7 +81,7 @@ Create the secret before the first deploy:
 
 ```
 aws secretsmanager create-secret --name AlpacaMarketDataCredentials \
-  --secret-string '{"ApiKeyId":"<key id>","ApiSecretKey":"<secret key>"}'
+  --secret-string '{"ClientId":"<client id>","ClientSecret":"<client secret>"}'
 ```
 
 ### Not exposed

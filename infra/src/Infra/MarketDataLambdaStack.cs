@@ -11,7 +11,10 @@ namespace Infra
     /// </summary>
     public class MarketDataLambdaStack : MallientStack
     {
-        /// <summary>Secrets Manager secret JSON: { "ApiKeyId": "...", "ApiSecretKey": "..." }. Create it before deploying.</summary>
+        /// <summary>
+        /// Secrets Manager secret JSON: { "ClientId": "...", "ClientSecret": "..." } (Broker OAuth2 client credentials, AuthScheme=OAuth)
+        /// or { "ApiKeyId": "...", "ApiSecretKey": "..." } (key-pair schemes). Create it before deploying.
+        /// </summary>
         internal const string SecretName = "AlpacaMarketDataCredentials";
 
         internal MarketDataLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
