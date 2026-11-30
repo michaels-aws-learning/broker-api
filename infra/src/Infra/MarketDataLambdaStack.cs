@@ -11,7 +11,10 @@ namespace Infra
     /// </summary>
     public class MarketDataLambdaStack : MallientStack
     {
-        /// <summary>Secrets Manager secret JSON: { "ApiKeyId": "...", "ApiSecretKey": "..." }. Create it before deploying.</summary>
+        /// <summary>
+        /// Secrets Manager secret JSON: { "ClientId": "...", "ClientSecret": "..." } (Broker OAuth2 client credentials, AuthScheme=OAuth)
+        /// or { "ApiKeyId": "...", "ApiSecretKey": "..." } (key-pair schemes). Create it before deploying.
+        /// </summary>
         internal const string SecretName = "AlpacaMarketDataCredentials";
 
         internal MarketDataLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
@@ -46,7 +49,9 @@ namespace Infra
 
             // GET /api/v1beta1/logos/{symbol} returns image/png. API Gateway only decodes the Lambda's base64 body
             // back to binary when the request's Accept header matches one of these types.
-            AddRestApi(lambda, CorsOrigins(envVars), binaryMediaTypes: new[] { "image/*" });
+            AddRestApi(lambda, CorsOrigins(envVars), binaryMediaTypes: new[] { "image/*" },
+                // Optional per-end-user usage reporting header, forwarded to Alpaca.
+                extraAllowHeaders: new[] { "End-User-Id" });
         }
     }
 }

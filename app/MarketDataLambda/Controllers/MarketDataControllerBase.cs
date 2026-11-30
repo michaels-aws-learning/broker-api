@@ -20,6 +20,14 @@ public abstract class MarketDataControllerBase : AlpacaProxyControllerBase
 
     protected override string UpstreamName => "Alpaca Market Data API";
 
+    /// <summary>
+    /// End-User-Id (optional UUID) lets Alpaca report usage per end user for Broker API partners.
+    /// It is not used for authentication; Alpaca rejects a malformed value with 400.
+    /// </summary>
+    protected override IReadOnlyList<string> ForwardedRequestHeaders { get; } = new[] { "Accept", EndUserIdHeader };
+
+    public const string EndUserIdHeader = "End-User-Id";
+
     protected override Task<HttpResponseMessage> SendUpstreamAsync(HttpRequestMessage request, CancellationToken ct)
         => _client.SendAsync(request, ct);
 }

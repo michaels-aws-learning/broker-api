@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Amazon.CDK;
 using Amazon.CDK.AWS.APIGateway;
 using Amazon.CDK.AWS.Lambda;
@@ -62,7 +63,7 @@ namespace Infra
         /// Puts <c>lambda.Function</c> behind a proxy REST API with a stage named after the environment, CORS
         /// preflight for <paramref name="corsOrigins"/>, and CORS headers on API Gateway's own 4XX/5XX responses.
         /// </summary>
-        internal LambdaRestApi AddRestApi(FunctionStack lambda, string[] corsOrigins, string[] binaryMediaTypes = null)
+        internal LambdaRestApi AddRestApi(FunctionStack lambda, string[] corsOrigins, string[] binaryMediaTypes = null, string[] extraAllowHeaders = null)
         {
             var api = new LambdaRestApi(this, $"{lambda.StackName}ApiEndpoint", new LambdaRestApiProps
             {
@@ -78,7 +79,7 @@ namespace Infra
                     AllowHeaders = new[]
                     {
                         "Content-Type","Authorization","X-Amz-Date","X-Amz-Security-Token","X-Amz-User-Agent","X-Api-Key"
-                    },
+                    }.Concat(extraAllowHeaders ?? System.Array.Empty<string>()).ToArray(),
                     AllowCredentials = true
                 }
             });
