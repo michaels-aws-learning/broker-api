@@ -18,19 +18,26 @@ response headers.
 
 * `Controllers/BrokerControllerBase.cs` forwards the request to Alpaca and returns the response unchanged
   (the forwarding, error shape, `[TokenAuthorize]` and Secrets Manager code live in the shared `Mallient.Common` library).
-  Every route is declared on purpose in a controller (Accounts, Trading, Funding, Journals, ...). That list is
+  Every route is declared on purpose in a controller (Accounts, Trading, Funding, ...). That list is
   an allowlist: anything not declared returns 404.
 * Every route requires a valid bearer token (`[TokenAuthorize]`). The caller's token is never sent to Alpaca.
+* **Account scoping.** A route with an `{account_id}` segment only accepts an account id the token carries in the
+  `https://mallient.com/account_id` claim (override with the `ACCOUNT_ID_CLAIM` env var; one id, a JSON array or a
+  comma-separated list). Any other account, or a token with no account id, gets 403. List-all and firm-wide routes
+  (`GET /v1/accounts`, activities, all-account positions, EOD reports, journals, instant funding, JIT funding,
+  rebalancing, batch funding wallets, `GET /v1beta1/acats`, FPSL loans) are not exposed at all. The only routes
+  without an `{account_id}` are general market/reference data, onboarding (`POST /v1/accounts`, `/v1/agreements`),
+  OAuth and sandbox helpers; `AccountAuthorizationTests` fails if any other route is added without one.
 * `Alpaca/` holds the typed `HttpClient`, which sends each request with an OAuth2 bearer token. `AlpacaTokenProvider` issues it from the Alpaca auth server (`client_credentials`), caches it, and renews it before it expires (using the refresh token when one is returned).
   Redirects are not followed: document downloads return Alpaca's 301 to a presigned URL.
-* `AlpacaLambda.Tests/BrokerApiOperations.txt` lists every operation in Alpaca's OpenAPI spec (v1.1.1).
+* `AlpacaLambda.Tests/BrokerApiOperations.txt` lists the operations from Alpaca's OpenAPI spec (v1.1.1) that we expose.
   `BrokerRouteCoverageTests` fails if a route is missing, a route is extra, or a route has no authorization.
   When Alpaca adds endpoints, update that file from https://docs.alpaca.markets/openapi/broker-api.json and
   add the routes.
 
 ### API documentation / Postman
 
-`docs/broker-api.openapi.json` is an OpenAPI 3.1 document for this service: all 153 operations, with
+`docs/broker-api.openapi.json` is an OpenAPI 3.1 document for this service: all 105 exposed operations, with
 Alpaca's request and response schemas and examples, `/api` paths, and bearer auth.
 
 * **Postman:** Import → select the file → "Generate collection from imported APIs". Set the `baseUrl`
@@ -42,9 +49,9 @@ Alpaca's request and response schemas and examples, `/api` paths, and bearer aut
 * **Regenerate** after Alpaca updates their spec:
   ```
   curl -o broker-api.json https://docs.alpaca.markets/openapi/broker-api.json
-  cd docs && dotnet run gen-openapi.cs -- ../broker-api.json broker-api.openapi.json
+  cd docs && dotnet run gen-openapi.cs -- ../broker-api.json broker-api.openapi.json ../AlpacaLambda.Tests/BrokerApiOperations.txt
   ```
-  Then update `AlpacaLambda.Tests/BrokerApiOperations.txt` and the controllers for any new operations.
+  To expose a new operation, add it to `BrokerApiOperations.txt` and a controller, then regenerate.
 
 ### Configuration (`AlpacaBroker` section)
 
@@ -56,6 +63,44 @@ Alpaca's request and response schemas and examples, `/api` paths, and bearer aut
 | `ClientId` / `ClientSecret` | none | Takes priority over the secret. Use for local dev via user-secrets or env vars `AlpacaBroker__ClientId` / `AlpacaBroker__ClientSecret` |
 | `Region` | `us-east-1` | Secrets Manager region |
 | `TimeoutSeconds` | `25` | Kept below the 29s API Gateway limit |
+
+### Account creation and the Auth0 link
+
+`POST /api/v1/accounts` is the one route that does more than forward:
+
+1. It reads the caller's Auth0 user (the token's `sub`). If `app_metadata.alpaca_account_id` is already set it
+   returns **409 `account_already_exists`** without calling Alpaca (one account per user).
+2. It forwards the request to Alpaca. Alpaca errors come back as usual and nothing is saved.
+3. On success it writes `app_metadata` on the Auth0 user and returns Alpaca's response unchanged:
+   `alpaca_account_id` (Alpaca's `id`, the UUID used in every `{account_id}` route), `alpaca_account_number`
+   and `onboarding_status: "complete"`. Other `app_metadata` keys are kept.
+   If that write fails, the caller gets **502 `account_link_failed`** (the Alpaca account exists, so they should
+   not retry) and an error is logged with both ids so the user can be fixed by hand in Auth0.
+
+**Auth0 setup (one-time per tenant):**
+
+* A Machine-to-Machine application authorized for the Auth0 Management API with the `read:users` and
+  `update:users_app_metadata` scopes. Store its credentials in Secrets Manager as `Auth0ManagementCredentials`:
+  `{ "ClientId": "...", "ClientSecret": "..." }` (or set `Auth0Management__ClientId` / `Auth0Management__ClientSecret` locally).
+* A Post-Login Action that copies the account id into the access token, which is what the `{account_id}` check reads:
+  ```js
+  exports.onExecutePostLogin = async (event, api) => {
+    const accountId = event.user.app_metadata && event.user.app_metadata.alpaca_account_id;
+    if (accountId) api.accessToken.setCustomClaim('https://mallient.com/account_id', accountId);
+  };
+  ```
+* After creating the account the app must get a **new** access token (for example `getAccessTokenSilently({ cacheMode: 'off' })`);
+  the token used for the create call has no account id yet, so account routes return 403 until it is refreshed.
+
+### Configuration (`Auth0Management` section)
+
+| Key | Default | Notes |
+|---|---|---|
+| `Domain` | host of `AUTHORITY` | Auth0 tenant domain, e.g. `dev-xyz.us.auth0.com` |
+| `SecretName` | `Auth0ManagementCredentials` | Secrets Manager secret JSON: `{ "ClientId": "...", "ClientSecret": "..." }` |
+| `ClientId` / `ClientSecret` | none | Takes priority over the secret (local dev) |
+| `Region` | `us-east-1` | Secrets Manager region |
+| `TimeoutSeconds` | `10` | Per Management API call (2 retries) |
 
 ### Not exposed
 

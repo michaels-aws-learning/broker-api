@@ -28,7 +28,4 @@ public sealed class TradingController(IAlpacaBrokerClient client, ILogger<Tradin
     [HttpGet(Account + "/limits")] public Task<IActionResult> GetTradingLimits() => Forward();
     [HttpPatch(Account + "/account/configurations")] public Task<IActionResult> UpdateAccountConfigurations() => Forward();
     [HttpGet(Account + "/account/portfolio/history")] public Task<IActionResult> GetPortfolioHistory() => Forward();
-
-    /// <summary>Deprecated by Alpaca in favour of GET v1/reporting/eod/positions.</summary>
-    [HttpGet("v1/accounts/positions")] public Task<IActionResult> ListAllAccountPositions() => Forward();
 }
