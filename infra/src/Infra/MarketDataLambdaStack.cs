@@ -15,7 +15,7 @@ namespace Infra
         /// Secrets Manager secret JSON: { "ClientId": "...", "ClientSecret": "..." } (Broker OAuth2 client credentials, AuthScheme=OAuth)
         /// or { "ApiKeyId": "...", "ApiSecretKey": "..." } (key-pair schemes). Create it before deploying.
         /// </summary>
-        internal const string SecretName = "AlpacaMarketDataCredentials";
+        internal const string SecretName = "AlpacaClientCredentials";
 
         internal MarketDataLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
             : base(scope, id, envName, envVars, props)
