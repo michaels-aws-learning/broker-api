@@ -5,8 +5,11 @@ public sealed class GoogleNewsOptions
 {
     public const string SectionName = "GoogleNews";
 
-    /// <summary>RSS search endpoint; the query string is added per request.</summary>
-    public string BaseUrl { get; set; } = "https://news.google.com/rss/search";
+    /// <summary>
+    /// Google News RSS root. Feeds are <c>{BaseUrl}</c> (top stories), <c>{BaseUrl}/search</c> and
+    /// <c>{BaseUrl}/headlines/section/topic/{TOPIC}</c>.
+    /// </summary>
+    public string BaseUrl { get; set; } = "https://news.google.com/rss";
 
     /// <summary>
     /// Search text for a symbol; <c>{0}</c> is the upper-case symbol. A bare symbol like <c>F</c> or <c>T</c> matches

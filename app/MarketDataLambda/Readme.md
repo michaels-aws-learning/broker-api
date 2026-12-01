@@ -107,13 +107,13 @@ Because the route needs a bearer token, use `fetch` + `URL.createObjectURL(blob)
 
 ### Configuration (`GoogleNews` section)
 
-Used by `GET /api/v1/news/google`. Defaults are in `appsettings.json`. The CDK stack (`MarketDataLambdaStack`) also sets
+Used by `GET /api/v1/news/google` (symbol search), `/api/v1/news/google/top` and `/api/v1/news/google/topics/{topic}`. Defaults are in `appsettings.json`. The CDK stack (`MarketDataLambdaStack`) also sets
 each one on the function as `GoogleNews__<Key>`, which overrides `appsettings.json`, so the deployed values show in the
 Lambda console. Override one per deploy with CDK context, e.g. `--context googleNews:CacheMinutes=10`.
 
 | Key | Default | Notes |
 |---|---|---|
-| `BaseUrl` | `https://news.google.com/rss/search` | RSS search endpoint |
+| `BaseUrl` | `https://news.google.com/rss` | RSS root: top stories at the root, `/search`, `/headlines/section/topic/{TOPIC}` |
 | `QueryFormat` | `{0} stock` | Search text per symbol; `{0}` is the symbol |
 | `Language` | `en-US` | `hl` |
 | `Country` | `US` | `gl` |

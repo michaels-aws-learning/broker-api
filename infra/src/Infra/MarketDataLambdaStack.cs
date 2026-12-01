@@ -25,7 +25,7 @@ namespace Infra
         /// </summary>
         internal static readonly IReadOnlyDictionary<string, string> GoogleNewsDefaults = new Dictionary<string, string>
         {
-            ["BaseUrl"] = "https://news.google.com/rss/search",
+            ["BaseUrl"] = "https://news.google.com/rss",
             ["QueryFormat"] = "{0} stock",
             ["Language"] = "en-US",
             ["Country"] = "US",

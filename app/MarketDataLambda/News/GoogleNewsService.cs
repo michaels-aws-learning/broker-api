@@ -6,22 +6,55 @@ using Microsoft.Extensions.Options;
 
 namespace MarketDataLambda.News;
 
+/// <summary>Optional Google News search operators added to each symbol's query.</summary>
+/// <param name="When">Recency, e.g. <c>12h</c> or <c>1d</c> (sent as <c>when:1d</c>).</param>
+/// <param name="Site">Publisher domain, e.g. <c>reuters.com</c> (sent as <c>site:reuters.com</c>).</param>
+public sealed record NewsSearchFilters(string? When = null, string? Site = null)
+{
+    public static readonly NewsSearchFilters None = new();
+}
+
+/// <summary>A Google News feed could not be fetched or read.</summary>
+public sealed class GoogleNewsUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+
 public interface IGoogleNewsService
 {
     /// <summary>
-    /// News for each symbol (fetched in parallel), newest first, at most <paramref name="limit"/> per symbol.
+    /// Search results for each symbol (fetched in parallel), newest first, at most <paramref name="limit"/> per symbol.
     /// A symbol whose feed fails gets an empty list and an <see cref="SymbolNews.Error"/>; the others are unaffected.
     /// </summary>
-    Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(IReadOnlyList<string> symbols, int limit, CancellationToken ct);
+    Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(
+        IReadOnlyList<string> symbols, int limit, NewsSearchFilters filters, CancellationToken ct);
+
+    /// <summary>Google News top stories (the front page). Throws <see cref="GoogleNewsUnavailableException"/> on failure.</summary>
+    Task<IReadOnlyList<NewsArticle>> GetTopStoriesAsync(int limit, CancellationToken ct);
+
+    /// <summary>
+    /// Top stories of one section (<see cref="GoogleNewsService.Topics"/>, e.g. <c>BUSINESS</c>).
+    /// Throws <see cref="GoogleNewsUnavailableException"/> on failure.
+    /// </summary>
+    Task<IReadOnlyList<NewsArticle>> GetTopicAsync(string topic, int limit, CancellationToken ct);
 }
 
 /// <summary>
-/// Reads the Google News RSS search feed (<c>https://news.google.com/rss/search?q=...&amp;hl=en-US&amp;gl=US&amp;ceid=US:en</c>)
-/// and turns its items into <see cref="NewsArticle"/>s. Feeds are cached per symbol for <see cref="GoogleNewsOptions.CacheMinutes"/>.
+/// Reads Google News RSS feeds and turns their items into <see cref="NewsArticle"/>s, newest first:
+/// <list type="bullet">
+/// <item>search: <c>{BaseUrl}/search?q=NVDA stock when:1d&amp;hl=en-US&amp;gl=US&amp;ceid=US:en</c></item>
+/// <item>top stories: <c>{BaseUrl}?hl=...</c></item>
+/// <item>section: <c>{BaseUrl}/headlines/section/topic/BUSINESS?hl=...</c> (Google redirects it to a
+/// <c>/rss/topics/...</c> URL, which HttpClient follows)</item>
+/// </list>
+/// Each feed URL is cached for <see cref="GoogleNewsOptions.CacheMinutes"/>.
 /// </summary>
 public sealed class GoogleNewsService : IGoogleNewsService
 {
     public const string FeedUnavailable = "Google News is unavailable for this symbol right now.";
+
+    /// <summary>Google News sections (the <c>topic</c> path segment), upper case.</summary>
+    public static readonly IReadOnlySet<string> Topics = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "WORLD", "NATION", "BUSINESS", "TECHNOLOGY", "ENTERTAINMENT", "SPORTS", "SCIENCE", "HEALTH",
+    };
 
     private readonly HttpClient _http;
     private readonly IMemoryCache _cache;
@@ -36,48 +69,81 @@ public sealed class GoogleNewsService : IGoogleNewsService
         _logger = logger;
     }
 
-    public async Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(IReadOnlyList<string> symbols, int limit, CancellationToken ct)
-        => await Task.WhenAll(symbols.Select(symbol => GetForSymbolAsync(symbol, limit, ct)));
+    public async Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(
+        IReadOnlyList<string> symbols, int limit, NewsSearchFilters filters, CancellationToken ct)
+        => await Task.WhenAll(symbols.Select(symbol => GetForSymbolAsync(symbol, limit, filters, ct)));
 
-    private async Task<SymbolNews> GetForSymbolAsync(string symbol, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<NewsArticle>> GetTopStoriesAsync(int limit, CancellationToken ct)
+        => (await GetFeedAsync(Url(""), "top stories", ct)).Take(limit).ToList();
+
+    public async Task<IReadOnlyList<NewsArticle>> GetTopicAsync(string topic, int limit, CancellationToken ct)
     {
-        var query = string.Format(CultureInfo.InvariantCulture, _options.QueryFormat, symbol);
+        if (!Topics.Contains(topic))
+            throw new ArgumentOutOfRangeException(nameof(topic), topic, "Unknown Google News topic.");
+        return (await GetFeedAsync(Url($"/headlines/section/topic/{topic}"), $"{topic} topic", ct)).Take(limit).ToList();
+    }
+
+    private async Task<SymbolNews> GetForSymbolAsync(string symbol, int limit, NewsSearchFilters filters, CancellationToken ct)
+    {
+        var query = BuildQuery(symbol, filters);
         try
         {
-            var articles = await GetFeedAsync(query, ct);
+            var articles = await GetFeedAsync(Url("/search", query), $"search for {symbol}", ct);
             return new SymbolNews(symbol, query, articles.Take(limit).ToList());
         }
-        catch (Exception ex) when (ex is HttpRequestException or XmlException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (GoogleNewsUnavailableException)
         {
-            _logger.LogWarning(ex, "Google News feed for {Symbol} failed: {ExceptionType} {ExceptionMessage}",
-                symbol, ex.GetType().Name, ex.Message);
             return new SymbolNews(symbol, query, [], FeedUnavailable);
         }
     }
 
-    /// <summary>All articles for <paramref name="query"/>, newest first. Only successful fetches are cached.</summary>
-    private async Task<IReadOnlyList<NewsArticle>> GetFeedAsync(string query, CancellationToken ct)
+    /// <summary>The symbol's search text (<see cref="GoogleNewsOptions.QueryFormat"/>) plus any <c>site:</c>/<c>when:</c> operators.</summary>
+    internal string BuildQuery(string symbol, NewsSearchFilters filters)
     {
-        var url = BuildUrl(query);
+        var query = string.Format(CultureInfo.InvariantCulture, _options.QueryFormat, symbol);
+        if (filters.Site != null)
+            query += " site:" + filters.Site;
+        if (filters.When != null)
+            query += " when:" + filters.When;
+        return query;
+    }
+
+    internal string Url(string path, string? query = null)
+    {
+        var url = _options.BaseUrl.TrimEnd('/', '?') + path + "?";
+        if (query != null)
+            url += $"q={Uri.EscapeDataString(query)}&";
+        return url + $"hl={Uri.EscapeDataString(_options.Language)}&gl={Uri.EscapeDataString(_options.Country)}" +
+               $"&ceid={Uri.EscapeDataString(_options.Edition)}";
+    }
+
+    /// <summary>All articles of the feed at <paramref name="url"/>, newest first. Only successful fetches are cached.</summary>
+    private async Task<IReadOnlyList<NewsArticle>> GetFeedAsync(string url, string feedName, CancellationToken ct)
+    {
         if (_options.CacheMinutes > 0 && _cache.TryGetValue(url, out IReadOnlyList<NewsArticle>? cached) && cached != null)
             return cached;
 
-        using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"Google News returned {(int)response.StatusCode}.", null, response.StatusCode);
+        IReadOnlyList<NewsArticle> articles;
+        try
+        {
+            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"Google News returned {(int)response.StatusCode}.", null, response.StatusCode);
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        var articles = await ParseRssAsync(stream, ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            articles = await ParseRssAsync(stream, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or XmlException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Google News {Feed} failed: {ExceptionType} {ExceptionMessage}",
+                feedName, ex.GetType().Name, ex.Message);
+            throw new GoogleNewsUnavailableException($"Google News {feedName} is unavailable.", ex);
+        }
 
         if (_options.CacheMinutes > 0)
             _cache.Set(url, articles, TimeSpan.FromMinutes(_options.CacheMinutes));
         return articles;
     }
-
-    internal string BuildUrl(string query) =>
-        $"{_options.BaseUrl.TrimEnd('?', '/')}?q={Uri.EscapeDataString(query)}" +
-        $"&hl={Uri.EscapeDataString(_options.Language)}&gl={Uri.EscapeDataString(_options.Country)}" +
-        $"&ceid={Uri.EscapeDataString(_options.Edition)}";
 
     /// <summary>
     /// Parses an RSS 2.0 document. Items without a title or link are skipped. DTDs are refused, so the
@@ -144,13 +210,15 @@ public static class GoogleNewsServiceCollectionExtensions
         services.Configure<GoogleNewsOptions>(configuration.GetSection(GoogleNewsOptions.SectionName));
         services.AddMemoryCache();
         services.AddHttpClient<IGoogleNewsService, GoogleNewsService>((sp, http) =>
-        {
-            var options = sp.GetRequiredService<IOptions<GoogleNewsOptions>>().Value;
-            http.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
-            // Google refuses some requests without a user agent.
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; MarketDataLambda/1.0)");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/xml;q=0.9, */*;q=0.1");
-        });
+            {
+                var options = sp.GetRequiredService<IOptions<GoogleNewsOptions>>().Value;
+                http.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+                // Google refuses some requests without a user agent.
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; MarketDataLambda/1.0)");
+                http.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/xml;q=0.9, */*;q=0.1");
+            })
+            // Section feeds answer with a redirect to a /rss/topics/... URL; follow it (this is the default, made explicit).
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 });
         return services;
     }
 }
