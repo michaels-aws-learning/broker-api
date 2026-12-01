@@ -10,7 +10,6 @@ namespace MarketDataLambda.Controllers;
 /// News from Google News RSS, as JSON: per-symbol search, overall top stories, and section top stories. Separate from
 /// <see cref="NewsController"/>, which proxies Alpaca's own news endpoint (<c>/api/v1beta1/news</c>) and stays as it is.
 /// </summary>
-[TokenAuthorize]
 [Route("api/v1/news/google")]
 public sealed partial class GoogleNewsController(IGoogleNewsService news) : ControllerBase
 {
