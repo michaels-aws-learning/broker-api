@@ -21,6 +21,29 @@ namespace Infra
             _envVariables = envVars;
         }
 
+        /// <summary>Secrets Manager secret with the MongoDB Atlas credentials, when the mongoSecretName context is not given.</summary>
+        internal const string DefaultMongoAtlasSecretName = "MongoAtlasCredentials";
+
+        /// <summary>Lambda environment variable that sets <c>MongoAtlas:SecretName</c> (overrides appsettings.json).</summary>
+        internal const string MongoAtlasSecretNameVariable = "MongoAtlas__SecretName";
+
+        /// <summary>
+        /// The MongoDB Atlas credentials secret: the <c>mongoSecretName</c> CDK context (set by deploy.yml), or
+        /// <see cref="DefaultMongoAtlasSecretName"/>. Secret JSON: { "Username": "...", "Password": "...", "Host": "cluster0.xxxxx.mongodb.net" }
+        /// or { "ConnectionString": "mongodb+srv://..." }. Create it before deploying.
+        /// </summary>
+        internal string MongoAtlasSecretName
+        {
+            get
+            {
+                var name = Node.TryGetContext("mongoSecretName") as string;
+                return string.IsNullOrWhiteSpace(name) ? DefaultMongoAtlasSecretName : name.Trim();
+            }
+        }
+
+        /// <summary>ARN pattern for a secret by name (Secrets Manager appends a random 6-character suffix).</summary>
+        internal string SecretArn(string secretName) => $"arn:aws:secretsmanager:{Region}:{Account}:secret:{secretName}-??????";
+
         internal static string ResolveAsset(string rel)
         {
             var workspace = System.Environment.GetEnvironmentVariable("GITHUB_WORKSPACE")

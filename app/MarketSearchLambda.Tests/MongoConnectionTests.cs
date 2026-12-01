@@ -108,6 +108,30 @@ public class MongoConnectionTests
         await Assert.ThrowsAsync<UpstreamConfigurationException>(() => Collection(settings).GetAsync().AsTask());
     }
 
+    [Fact]
+    public void SecretNameFromTheLambdaEnvironmentOverridesAppSettings()
+    {
+        // The CDK stacks set MongoAtlas__SecretName on the function; the Lambda host reads environment variables
+        // after appsettings.json, so the deployed value must win.
+        const string variable = "MongoAtlas__SecretName";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, "FromLambdaEnvironment");
+        try
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["MongoAtlas:SecretName"] = "FromAppSettings" })
+                .AddEnvironmentVariables()
+                .Build();
+            var services = new ServiceCollection().AddLogging().AddMongoAssetSearch(configuration).BuildServiceProvider();
+
+            Assert.Equal("FromLambdaEnvironment", services.GetRequiredService<IOptions<MongoAtlasOptions>>().Value.SecretName);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
+    }
+
     private static MongoAtlasCredentialsProvider Provider(MongoAtlasOptions options)
         => new(Options.Create(options));
 

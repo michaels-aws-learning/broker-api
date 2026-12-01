@@ -172,5 +172,6 @@ jobs:
                   --context apiaudience=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
                   --context auth0url=${{ github.ref == 'refs/heads/main' && '' || 'https://dev-zgvcq8szzwfk74wn.us.auth0.com/api/v2/' }} \
                   --context secretName=${{ github.ref == 'refs/heads/main' && 'AlpacaClientCredentials' || 'AlpacaClientCredentials' }} \
+                  --context mongoSecretName=${{ github.ref == 'refs/heads/main' && 'MongoAtlasCredentials' || 'MongoAtlasCredentials' }} \
                   --context auth0ManagementSecretName=${{ github.ref == 'refs/heads/main' && 'Auth0ManagementCredentials' || 'Auth0ManagementCredentials' }} \
                   --context corsOrigins=${{ github.ref == 'refs/heads/main' && 'https://app.wsmonday.com' || 'https://app-dev.wsmonday.com,http://localhost:5173' }} \

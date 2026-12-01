@@ -100,6 +100,9 @@ public abstract class CachedCredentialsProvider<T> where T : class
                     $"{DisplayName} credentials ({source}) are missing {string.Join(", ", missing)}.");
             }
 
+            // Once per container: shows which secret (or configuration) a deployed Lambda actually used. Never the values.
+            Logger.LogInformation("{DisplayName} credentials loaded from {Source}", DisplayName, source);
+
             _cached = credentials;
             return credentials;
         }
