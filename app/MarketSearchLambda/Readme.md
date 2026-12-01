@@ -6,6 +6,10 @@ Searches the asset list stored in MongoDB Atlas (`WS_Monday_Markets.AssetList`) 
 
 `GET /api/v1/assets/search` (bearer token required, same Auth0 token as the other services)
 
+Full contract: [docs/market-search-api.openapi.json](../docs/market-search-api.openapi.json), served by Swagger UI at
+`/swagger` when running locally in Development. It is hand-written; `OpenApiSpecTests` fail if its query parameters,
+limits or `Asset` fields drift from the controller and model.
+
 | Query | Required | Notes |
 |---|---|---|
 | `q` | yes | Text to search for, 1-50 characters |

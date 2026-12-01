@@ -1,0 +1,463 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Market Search API",
+    "version": "1.0.0",
+    "description": "Searches the tradable asset list (US equities and crypto) by symbol or company name, for symbol pickers and search boxes.\n\nThe list is a copy of Alpaca's assets (`GET /v1/assets`), refreshed nightly at 03:00 America/New_York by AssetSyncLambda, so a newly listed asset can take up to a day to appear. Records use Alpaca's own field names.\n\n**Authentication:** send your platform access token as `Authorization: Bearer <token>` (an Auth0 access token requested with this API's audience). No specific permission is required.\n\n**Errors** use one problem-details shape (RFC 9457, `application/problem+json`). Branch on `errorCode`, not on `title`/`detail`, which are human-readable and may change."
+  },
+  "servers": [
+    {
+      "url": "{baseUrl}",
+      "description": "Market Search API service",
+      "variables": {
+        "baseUrl": {
+          "default": "https://localhost:56412",
+          "description": "Local Kestrel by default; replace with the MarketSearch API Gateway URL (including the stage, e.g. `/dev`) when deployed."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Assets",
+      "description": "Asset search."
+    }
+  ],
+  "paths": {
+    "/api/v1/assets/search": {
+      "get": {
+        "tags": [
+          "Assets"
+        ],
+        "operationId": "searchAssets",
+        "summary": "Search assets by symbol or name",
+        "description": "Returns up to `limit` assets, in two groups:\n\n1. Assets whose **symbol starts with** `q` (any case), sorted by symbol. An exact symbol match is therefore always first.\n2. Then, to fill up to `limit`, assets whose **name contains** `q` (any case), sorted by name. Assets already returned in the first group are not repeated.\n\n`q` is matched literally: regex characters such as `.` or `*` have no special meaning (`BRK.B` finds `BRK.B`).\n\nThe optional filters apply to both groups and are combined with AND. An empty array means nothing matched.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "Text to search for. Leading and trailing whitespace is trimmed; the trimmed text must be 1-50 characters.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "examples": {
+              "symbol": {
+                "summary": "Symbol prefix",
+                "value": "AAP"
+              },
+              "name": {
+                "summary": "Part of a company name",
+                "value": "apple"
+              },
+              "crypto": {
+                "summary": "Crypto pair",
+                "value": "BTC/"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of results.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "asset_class",
+            "in": "query",
+            "required": false,
+            "description": "Only assets of this class (case-insensitive). The list currently holds `us_equity` and `crypto`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "us_equity"
+          },
+          {
+            "name": "exchange",
+            "in": "query",
+            "required": false,
+            "description": "Only assets listed on this exchange (case-insensitive), e.g. `NASDAQ`, `NYSE`, `ARCA`, `AMEX`, `BATS`, `OTC`, `CRYPTO`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "NASDAQ"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only assets with this status (case-insensitive): `active` or `inactive`. Without it, inactive (e.g. delisted) assets are included.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "active"
+          },
+          {
+            "name": "tradable",
+            "in": "query",
+            "required": false,
+            "description": "Only assets that are (`true`) or are not (`false`) tradable on Alpaca.",
+            "schema": {
+              "type": "boolean"
+            },
+            "example": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching assets, best match first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "$ref": "#/components/schemas/Asset"
+                  }
+                },
+                "examples": {
+                  "apple": {
+                    "summary": "q=apple&limit=2&asset_class=us_equity",
+                    "value": [
+                      {
+                        "id": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415",
+                        "class": "us_equity",
+                        "exchange": "NASDAQ",
+                        "symbol": "AAPL",
+                        "name": "Apple Inc. Common Stock",
+                        "status": "active",
+                        "tradable": true,
+                        "marginable": true,
+                        "shortable": true,
+                        "borrow_status": "easy_to_borrow",
+                        "fractionable": true,
+                        "attributes": [
+                          "fractional_eh_enabled",
+                          "has_options"
+                        ]
+                      },
+                      {
+                        "id": "7d6d7fd0-7e6b-4fd1-a04c-1b8e8bd0c4b5",
+                        "class": "us_equity",
+                        "exchange": "NASDAQ",
+                        "symbol": "APLE",
+                        "name": "Apple Hospitality REIT, Inc. Common Shares",
+                        "status": "active",
+                        "tradable": true,
+                        "marginable": true,
+                        "shortable": true,
+                        "borrow_status": "easy_to_borrow",
+                        "fractionable": true,
+                        "attributes": [
+                          "has_options"
+                        ]
+                      }
+                    ]
+                  },
+                  "noMatches": {
+                    "summary": "Nothing matched",
+                    "value": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is invalid. `detail` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "missingQuery": {
+                    "summary": "q missing or blank",
+                    "value": {
+                      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "q is required.",
+                      "instance": "/api/v1/assets/search",
+                      "errorCode": "bad_request",
+                      "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                      "requestId": "c6af9ac6-7b61-11e6-9a41-93e8deadbeef"
+                    }
+                  },
+                  "queryTooLong": {
+                    "summary": "q longer than 50 characters",
+                    "value": {
+                      "status": 400,
+                      "detail": "q must be at most 50 characters.",
+                      "errorCode": "bad_request"
+                    }
+                  },
+                  "limitOutOfRange": {
+                    "summary": "limit outside 1-50",
+                    "value": {
+                      "status": 400,
+                      "detail": "limit must be between 1 and 50.",
+                      "errorCode": "bad_request"
+                    }
+                  },
+                  "unparsable": {
+                    "summary": "limit not a whole number, or tradable not true/false",
+                    "value": {
+                      "status": 400,
+                      "detail": "limit must be a whole number and tradable must be true or false.",
+                      "errorCode": "bad_request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token. `errorCode` is `unauthorized` (no token) or `invalid_token`; the `WWW-Authenticate` header says the same.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`, or `Bearer error=\"invalid_token\"` with an optional `error_description`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "status": 401,
+                  "detail": "The access token is invalid or expired.",
+                  "errorCode": "invalid_token"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal_error`). The cause is logged, never returned.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; retry later. `errorCode` is `service_unavailable` (the asset database is unreachable or misconfigured) or `auth_service_unavailable` (the token could not be checked).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "status": 503,
+                  "detail": "The service is temporarily unavailable.",
+                  "errorCode": "service_unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Asset": {
+        "type": "object",
+        "description": "An Alpaca asset, with Alpaca's field names. Every field is always present but may be `null` when the record lacks it (e.g. `borrow_status` for crypto).",
+        "required": [
+          "id",
+          "class",
+          "exchange",
+          "symbol",
+          "name",
+          "status",
+          "tradable",
+          "marginable",
+          "shortable",
+          "borrow_status",
+          "fractionable",
+          "attributes"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Alpaca asset ID. Stable; use it rather than the symbol to identify an asset.",
+            "example": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415"
+          },
+          "class": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Asset class: `us_equity` or `crypto`.",
+            "example": "us_equity"
+          },
+          "exchange": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Listing exchange, e.g. `NASDAQ`, `NYSE`, `ARCA`, `AMEX`, `BATS`, `OTC`, `CRYPTO`.",
+            "example": "NASDAQ"
+          },
+          "symbol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ticker symbol, upper case. Crypto pairs use a slash, e.g. `BTC/USD`.",
+            "example": "AAPL"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Official name.",
+            "example": "Apple Inc. Common Stock"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active` or `inactive`.",
+            "example": "active"
+          },
+          "tradable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the asset can be traded on Alpaca.",
+            "example": true
+          },
+          "marginable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": true
+          },
+          "shortable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": true
+          },
+          "borrow_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`easy_to_borrow` or `hard_to_borrow`. US equities only; `null` for other classes.",
+            "example": "easy_to_borrow"
+          },
+          "fractionable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether fractional quantities can be ordered.",
+            "example": true
+          },
+          "attributes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Alpaca asset attributes, e.g. `has_options`, `fractional_eh_enabled`, `ipo`, `ptp_no_exception`, `ptp_with_exception`, `options_late_close`, `overnight_tradable`, `overnight_halted`. New values may appear.",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "has_options"
+            ]
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "Error response (RFC 9457 problem details) shared by all services.",
+        "required": [
+          "status",
+          "detail",
+          "errorCode"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "URI identifying the HTTP status."
+          },
+          "title": {
+            "type": "string",
+            "description": "HTTP status text."
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP status code."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Short message that is safe to show. Never contains exception text."
+          },
+          "instance": {
+            "type": "string",
+            "description": "Request path."
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "Stable machine-readable code; branch on this.",
+            "enum": [
+              "bad_request",
+              "unauthorized",
+              "invalid_token",
+              "not_found",
+              "method_not_allowed",
+              "internal_error",
+              "service_unavailable",
+              "auth_service_unavailable"
+            ]
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Trace ID, for support requests."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "AWS Lambda request ID, for support requests (absent when running locally)."
+          }
+        }
+      }
+    }
+  }
+}
