@@ -29086,7 +29086,7 @@
         }
       ]
     },
-    "/api/v1/trading/accounts/{account_id}/position": {
+    "/api/v1/trading/accounts/{account_id}/positions": {
       "delete": {
         "description": "Closes (liquidates) all of the account\u0027s open long and short positions. The 207 response contains one result per position: \u0060body\u0060 is the closing Order when \u0060status\u0060 is 200, otherwise the error describing why that position was not closed.",
         "operationId": "closeAllPositionsForAccount",
@@ -29381,7 +29381,7 @@
         }
       ]
     },
-    "/api/v1/trading/accounts/{account_id}/position/{symbol_or_asset_id}": {
+    "/api/v1/trading/accounts/{account_id}/positions/{symbol_or_asset_id}": {
       "delete": {
         "description": "Closes (liquidates) the account\u0027s open position for the given symbol. Works for both long and short positions.",
         "operationId": "closePositionForAccountBySymbol",
@@ -29554,7 +29554,7 @@
         }
       ]
     },
-    "/api/v1/trading/accounts/{account_id}/position/{symbol_or_contract_id}/do-not-exercise": {
+    "/api/v1/trading/accounts/{account_id}/positions/{symbol_or_contract_id}/do-not-exercise": {
       "post": {
         "description": "This endpoint enables users to submit a do-not-exercise (DNE) instruction for a held option contract, preventing automatic exercise at expiry.\nBy default, Alpaca will automatically exercise in-the-money (ITM) contracts at expiry. This endpoint allows users to override that behavior.\nDNE requests will be processed immediately once received. DNE requests submitted between market close and midnight will be rejected to avoid any confusion about when the instruction will take effect.\nTo cancel a DNE request or to submit an exercise instruction, please contact our support team.",
         "operationId": "optionDoNotExercise",
@@ -29687,7 +29687,7 @@
         ]
       }
     },
-    "/api/v1/trading/accounts/{account_id}/position/{symbol_or_contract_id}/exercise": {
+    "/api/v1/trading/accounts/{account_id}/positions/{symbol_or_contract_id}/exercise": {
       "post": {
         "description": "This endpoint enables users to exercise a held option contract, converting it into the underlying asset based on the specified terms.\nAll available held shares of this option contract will be exercised.\nBy default, Alpaca will automatically exercise in-the-money (ITM) contracts at expiry.\nExercise requests will be processed immediately once received. Exercise requests submitted between market close and midnight will be rejected to avoid any confusion about when the exercise will settle.\nTo cancel an exercise request or to submit a Do-not-exercise (DNE) instruction, you can use the do-not-exercise endpoint or contact our support team.",
         "operationId": "optionExercise",
