@@ -23,11 +23,12 @@ namespace Infra
             envVars.TryGetValue("SECRET_NAME", out var alpacaSecretName);
             if (string.IsNullOrWhiteSpace(alpacaSecretName))
                 alpacaSecretName = DefaultAlpacaSecretName;
+            var mongoSecretName = MongoAtlasSecretName;
 
             // Own copy: the shared dictionary is also used by the other stacks.
             var environment = new Dictionary<string, string>(envVars)
             {
-                ["MongoAtlas__SecretName"] = MarketSearchLambdaStack.SecretName,
+                [MongoAtlasSecretNameVariable] = mongoSecretName,
                 ["AlpacaBroker__SecretName"] = alpacaSecretName,
             };
 
@@ -47,15 +48,11 @@ namespace Infra
 
             AddFunction(lambda);
 
-            // Only its two secrets (Secrets Manager appends a random 6-character suffix to the ARN).
+            // Only its two secrets, the same ones named in the environment variables above.
             lambda.Function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
             {
                 Actions = new[] { "secretsmanager:GetSecretValue" },
-                Resources = new[]
-                {
-                    $"arn:aws:secretsmanager:{Region}:{Account}:secret:{MarketSearchLambdaStack.SecretName}-??????",
-                    $"arn:aws:secretsmanager:{Region}:{Account}:secret:{alpacaSecretName}-??????",
-                }
+                Resources = new[] { SecretArn(mongoSecretName), SecretArn(alpacaSecretName) }
             }));
 
             // EventBridge Scheduler (not an EventBridge rule) so the time follows New York daylight saving.

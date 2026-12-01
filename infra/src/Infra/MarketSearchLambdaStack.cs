@@ -11,19 +11,15 @@ namespace Infra
     /// </summary>
     public class MarketSearchLambdaStack : MallientStack
     {
-        /// <summary>
-        /// Secrets Manager secret JSON: { "Username": "...", "Password": "...", "Host": "cluster0.xxxxx.mongodb.net" }
-        /// or { "ConnectionString": "mongodb+srv://..." }. Create it before deploying.
-        /// </summary>
-        internal const string SecretName = "MongoAtlasCredentials";
-
         internal MarketSearchLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
             : base(scope, id, envName, envVars, props)
         {
+            var secretName = MongoAtlasSecretName;
+
             // Own copy: the shared dictionary is also used by the other stacks.
             var environment = new Dictionary<string, string>(envVars)
             {
-                ["MongoAtlas__SecretName"] = SecretName,
+                [MongoAtlasSecretNameVariable] = secretName,
             };
 
             var lambda = new FunctionStack
@@ -40,11 +36,11 @@ namespace Infra
 
             AddFunction(lambda);
 
-            // Only the Atlas credentials secret (Secrets Manager appends a random 6-character suffix to the ARN).
+            // Only the Atlas credentials secret, the same one named in the environment variable above.
             lambda.Function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
             {
                 Actions = new[] { "secretsmanager:GetSecretValue" },
-                Resources = new[] { $"arn:aws:secretsmanager:{Region}:{Account}:secret:{SecretName}-??????" }
+                Resources = new[] { SecretArn(secretName) }
             }));
 
             AddRestApi(lambda, CorsOrigins(envVars));
