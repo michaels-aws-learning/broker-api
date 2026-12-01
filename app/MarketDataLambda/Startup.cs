@@ -1,5 +1,6 @@
 ﻿using Mallient.Common.Errors;
 using MarketDataLambda.Alpaca;
+using MarketDataLambda.News;
 
 namespace MarketDataLambda;
 
@@ -20,6 +21,7 @@ public class Startup
         services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblem.Customize);
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddAlpacaMarketData(Configuration);
+        services.AddGoogleNews(Configuration);
 
         // CORS for the real (proxied) responses. API Gateway only answers the OPTIONS preflight;
         // every other response comes from here, so the browser needs the headers on these too.

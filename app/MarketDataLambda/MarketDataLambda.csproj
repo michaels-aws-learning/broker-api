@@ -20,6 +20,7 @@
     <Content Include="..\docs\market-data-api.openapi.json" Link="openapi\market-data-api.openapi.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="MarketDataLambda.Tests" />
     <ProjectReference Include="..\Mallient.Common\Mallient.Common.csproj" />
   </ItemGroup>
 </Project>
