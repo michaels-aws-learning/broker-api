@@ -98,7 +98,7 @@ public class GoogleNewsTests
     {
         var (service, handler) = Service(_ => Rss());
 
-        var result = Assert.Single(await service.GetForSymbolsAsync(["BRK.B"], limit: 1, CancellationToken.None));
+        var result = Assert.Single(await service.GetForSymbolsAsync(["BRK.B"], limit: 1, NewsSearchFilters.None, CancellationToken.None));
 
         Assert.Equal("BRK.B", result.Symbol);
         Assert.Equal("BRK.B stock", result.Query);
@@ -116,7 +116,7 @@ public class GoogleNewsTests
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
             : Rss());
 
-        var results = await service.GetForSymbolsAsync(["AAPL", "BAD"], 10, CancellationToken.None);
+        var results = await service.GetForSymbolsAsync(["AAPL", "BAD"], 10, NewsSearchFilters.None, CancellationToken.None);
 
         Assert.Equal(["AAPL", "BAD"], results.Select(r => r.Symbol));
         Assert.Equal(2, results[0].Articles.Count);
@@ -131,23 +131,80 @@ public class GoogleNewsTests
         var calls = 0;
         var (service, handler) = Service(_ => ++calls == 1 ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : Rss());
 
-        await service.GetForSymbolsAsync(["AAPL"], 10, CancellationToken.None); // fails, not cached
-        await service.GetForSymbolsAsync(["AAPL"], 10, CancellationToken.None); // fetched and cached
-        await service.GetForSymbolsAsync(["AAPL"], 10, CancellationToken.None); // from cache
+        await service.GetForSymbolsAsync(["AAPL"], 10, NewsSearchFilters.None, CancellationToken.None); // fails, not cached
+        await service.GetForSymbolsAsync(["AAPL"], 10, NewsSearchFilters.None, CancellationToken.None); // fetched and cached
+        await service.GetForSymbolsAsync(["AAPL"], 10, NewsSearchFilters.None, CancellationToken.None); // from cache
 
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    private sealed class FakeNews(Func<IReadOnlyList<string>, IReadOnlyList<SymbolNews>> respond) : IGoogleNewsService
+    [Fact]
+    public async Task SearchFiltersAreAddedToTheQuery()
+    {
+        var (service, handler) = Service(_ => Rss());
+
+        var result = Assert.Single(await service.GetForSymbolsAsync(
+            ["NVDA"], 10, new NewsSearchFilters(When: "1d", Site: "reuters.com"), CancellationToken.None));
+
+        Assert.Equal("NVDA stock site:reuters.com when:1d", result.Query);
+        Assert.Equal(
+            "https://news.google.com/rss/search?q=NVDA%20stock%20site%3Areuters.com%20when%3A1d&hl=en-US&gl=US&ceid=US%3Aen",
+            Assert.Single(handler.Requests).AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task TopStoriesAndTopicsUseTheirFeedUrls()
+    {
+        var (service, handler) = Service(_ => Rss());
+
+        var top = await service.GetTopStoriesAsync(1, CancellationToken.None);
+        var business = await service.GetTopicAsync("BUSINESS", 50, CancellationToken.None);
+
+        Assert.Single(top);
+        Assert.Equal(2, business.Count);
+        Assert.Equal(
+            [
+                "https://news.google.com/rss?hl=en-US&gl=US&ceid=US%3Aen",
+                "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US%3Aen",
+            ],
+            handler.Requests.Select(u => u.AbsoluteUri));
+    }
+
+    [Fact]
+    public async Task AFailingFeedThrowsUnavailable()
+    {
+        var (service, _) = Service(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        await Assert.ThrowsAsync<GoogleNewsUnavailableException>(() => service.GetTopStoriesAsync(10, CancellationToken.None));
+    }
+
+    private sealed class FakeNews(Func<IReadOnlyList<string>, IReadOnlyList<SymbolNews>> respond, bool feedsFail = false) : IGoogleNewsService
     {
         public IReadOnlyList<string>? Symbols { get; private set; }
+        public NewsSearchFilters? Filters { get; private set; }
+        public string? Feed { get; private set; }
         public int Limit { get; private set; }
 
-        public Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(IReadOnlyList<string> symbols, int limit, CancellationToken ct)
+        public Task<IReadOnlyList<SymbolNews>> GetForSymbolsAsync(
+            IReadOnlyList<string> symbols, int limit, NewsSearchFilters filters, CancellationToken ct)
         {
             Symbols = symbols;
+            Filters = filters;
             Limit = limit;
             return Task.FromResult(respond(symbols));
+        }
+
+        public Task<IReadOnlyList<NewsArticle>> GetTopStoriesAsync(int limit, CancellationToken ct) => FeedResult("TOP", limit);
+
+        public Task<IReadOnlyList<NewsArticle>> GetTopicAsync(string topic, int limit, CancellationToken ct) => FeedResult(topic, limit);
+
+        private Task<IReadOnlyList<NewsArticle>> FeedResult(string feed, int limit)
+        {
+            Feed = feed;
+            Limit = limit;
+            if (feedsFail)
+                throw new GoogleNewsUnavailableException("down");
+            return Task.FromResult<IReadOnlyList<NewsArticle>>([new NewsArticle("t", "u", null, null, null, null)]);
         }
     }
 
@@ -162,7 +219,7 @@ public class GoogleNewsTests
     {
         var news = new FakeNews(Ok);
 
-        var result = await Controller(news).Get(" aapl, MSFT ,aapl,,", null, CancellationToken.None);
+        var result = await Controller(news).Get(" aapl, MSFT ,aapl,,", null, null, null, CancellationToken.None);
 
         var body = Assert.IsType<GoogleNewsResponse>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.Equal(["AAPL", "MSFT"], news.Symbols);
@@ -170,17 +227,33 @@ public class GoogleNewsTests
         Assert.Equal(2, body.News.Count);
     }
 
-    [Theory]
-    [InlineData(null, null, "symbols is required")]
-    [InlineData("AAPL", 0, "limit must be between")]
-    [InlineData("AAPL", 51, "limit must be between")]
-    [InlineData("A,B,C,D,E,F,G,H,I,J,K", null, "At most 10 symbols")]
-    [InlineData("AAPL,<script>", null, "is not a valid symbol")]
-    public async Task InvalidRequestsAre400(string? symbols, int? limit, string detail)
+    [Fact]
+    public async Task PassesNormalizedFiltersToTheService()
     {
         var news = new FakeNews(Ok);
 
-        var result = Assert.IsType<ObjectResult>(await Controller(news).Get(symbols, limit, CancellationToken.None));
+        await Controller(news).Get("NVDA", null, " 12H ", " Reuters.com ", CancellationToken.None);
+
+        Assert.Equal(new NewsSearchFilters("12h", "reuters.com"), news.Filters);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, null, "symbols is required")]
+    [InlineData("AAPL", 0, null, null, "limit must be between")]
+    [InlineData("AAPL", 51, null, null, "limit must be between")]
+    [InlineData("A,B,C,D,E,F,G,H,I,J,K", null, null, null, "At most 10 symbols")]
+    [InlineData("AAPL,<script>", null, null, null, "is not a valid symbol")]
+    [InlineData("AAPL", null, "1w", null, "when must be")]
+    [InlineData("AAPL", null, "0d", null, "when must be")]
+    [InlineData("AAPL", null, "1d OR x", null, "when must be")]
+    [InlineData("AAPL", null, null, "https://reuters.com", "site must be")]
+    [InlineData("AAPL", null, null, "reuters.com OR when:1y", "site must be")]
+    [InlineData("AAPL", null, null, "localhost", "site must be")]
+    public async Task InvalidRequestsAre400(string? symbols, int? limit, string? when, string? site, string detail)
+    {
+        var news = new FakeNews(Ok);
+
+        var result = Assert.IsType<ObjectResult>(await Controller(news).Get(symbols, limit, when, site, CancellationToken.None));
 
         Assert.Equal(400, result.StatusCode);
         Assert.Contains(detail, Assert.IsType<ProblemDetails>(result.Value).Detail);
@@ -192,9 +265,59 @@ public class GoogleNewsTests
     {
         var news = new FakeNews(symbols => symbols.Select(s => new SymbolNews(s, s, [], "down")).ToList());
 
-        var result = Assert.IsType<ObjectResult>(await Controller(news).Get("AAPL,MSFT", null, CancellationToken.None));
+        var result = Assert.IsType<ObjectResult>(await Controller(news).Get("AAPL,MSFT", null, null, null, CancellationToken.None));
 
         Assert.Equal(502, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task TopStoriesReturnsTheTopFeed()
+    {
+        var news = new FakeNews(Ok);
+
+        var result = await Controller(news).TopStories(5, CancellationToken.None);
+
+        var body = Assert.IsType<NewsFeedResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal("top", body.Feed);
+        Assert.Single(body.Articles);
+        Assert.Equal(("TOP", 5), (news.Feed, news.Limit));
+    }
+
+    [Theory]
+    [InlineData("business", "BUSINESS")]
+    [InlineData(" Technology ", "TECHNOLOGY")]
+    public async Task TopicIsCaseInsensitive(string topic, string expected)
+    {
+        var news = new FakeNews(Ok);
+
+        var result = await Controller(news).Topic(topic, null, CancellationToken.None);
+
+        var body = Assert.IsType<NewsFeedResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal(expected.ToLowerInvariant(), body.Feed);
+        Assert.Equal((expected, GoogleNewsController.DefaultLimit), (news.Feed, news.Limit));
+    }
+
+    [Fact]
+    public async Task UnknownTopicIs400()
+    {
+        var news = new FakeNews(Ok);
+
+        var result = Assert.IsType<ObjectResult>(await Controller(news).Topic("crypto", null, CancellationToken.None));
+
+        Assert.Equal(400, result.StatusCode);
+        Assert.Contains("business", Assert.IsType<ProblemDetails>(result.Value).Detail);
+        Assert.Null(news.Feed);
+    }
+
+    [Fact]
+    public async Task FeedFailureIs502()
+    {
+        var news = new FakeNews(Ok, feedsFail: true);
+
+        var top = Assert.IsType<ObjectResult>(await Controller(news).TopStories(null, CancellationToken.None));
+        var topic = Assert.IsType<ObjectResult>(await Controller(news).Topic("business", null, CancellationToken.None));
+
+        Assert.Equal((502, 502), (top.StatusCode, topic.StatusCode));
     }
 
     [Fact]

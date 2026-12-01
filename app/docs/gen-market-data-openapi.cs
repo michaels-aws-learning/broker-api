@@ -141,7 +141,7 @@ Console.WriteLine($"Wrote {count} Alpaca operations + {ownPaths} own path(s), {n
 static string OwnEndpointsPath(string outputPath) =>
     Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, OwnEndpointsFile);
 
-// Adds the fragment's paths, component schemas and tags to the spec. With replaceExisting false (full regeneration),
+// Adds the fragment's paths, components (schemas, parameters, responses, ...) and tags to the spec. With replaceExisting false (full regeneration),
 // a path or schema that Alpaca's spec already has is an error rather than silently overwritten; with true (re-applying
 // to a generated file), the previously merged copies are replaced. Returns the number of paths merged.
 static int MergeOwnEndpoints(JsonObject spec, string fragmentPath, bool replaceExisting, HashSet<string>? usedTags)
@@ -163,15 +163,19 @@ static int MergeOwnEndpoints(JsonObject spec, string fragmentPath, bool replaceE
                 usedTags?.Add(t!.GetValue<string>());
     }
 
+    // Every components section (schemas, parameters, responses, ...).
     var components = spec["components"] as JsonObject ?? new JsonObject();
     spec["components"] = components;
-    var schemas = components["schemas"] as JsonObject ?? new JsonObject();
-    components["schemas"] = schemas;
-    foreach (var (name, schema) in fragment["components"]?["schemas"]?.AsObject() ?? new JsonObject())
+    foreach (var (section, entries) in fragment["components"]?.AsObject() ?? new JsonObject())
     {
-        if (schemas.ContainsKey(name) && !replaceExisting)
-            throw new InvalidOperationException($"Own schema {name} collides with an Alpaca schema.");
-        schemas[name] = schema!.DeepClone();
+        var target = components[section] as JsonObject ?? new JsonObject();
+        components[section] = target;
+        foreach (var (name, value) in entries!.AsObject())
+        {
+            if (target.ContainsKey(name) && !replaceExisting)
+                throw new InvalidOperationException($"Own components.{section}.{name} collides with Alpaca's.");
+            target[name] = value!.DeepClone();
+        }
     }
 
     // Tags the fragment defines (e.g. a new group); existing tags such as "News" are reused as they are.

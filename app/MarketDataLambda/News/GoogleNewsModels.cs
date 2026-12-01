@@ -6,6 +6,12 @@ namespace MarketDataLambda.News;
 public sealed record GoogleNewsResponse(
     [property: JsonPropertyName("news")] IReadOnlyList<SymbolNews> News);
 
+/// <summary>Response of the top stories and section endpoints.</summary>
+/// <param name="Feed">Which feed: <c>top</c>, or the section in lower case (e.g. <c>business</c>).</param>
+public sealed record NewsFeedResponse(
+    [property: JsonPropertyName("feed")] string Feed,
+    [property: JsonPropertyName("articles")] IReadOnlyList<NewsArticle> Articles);
+
 /// <summary>News for one symbol. When its feed could not be fetched, <see cref="Articles"/> is empty and <see cref="Error"/> is set.</summary>
 /// <param name="Query">The search text sent to Google News for this symbol.</param>
 public sealed record SymbolNews(

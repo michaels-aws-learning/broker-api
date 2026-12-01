@@ -3,7 +3,7 @@
   "info": {
     "title": "Market Data API: own endpoints",
     "version": "1.0.0",
-    "description": "Endpoints our Market Data service adds beyond the Alpaca proxy. A valid document on its own; gen-market-data-openapi.cs merges its paths, components.schemas and tags into market-data-api.openapi.json (openapi and info here are not copied). Edit here, not in the generated file."
+    "description": "Endpoints our Market Data service adds beyond the Alpaca proxy. A valid document on its own; gen-market-data-openapi.cs merges its paths, components (schemas, parameters, responses) and tags into market-data-api.openapi.json (openapi and info here are not copied). Edit here, not in the generated file."
   },
   "paths": {
     "/api/v1/news/google": {
@@ -13,7 +13,7 @@
         ],
         "operationId": "GoogleNews",
         "summary": "News for symbols from Google News",
-        "description": "Not an Alpaca endpoint: our service reads the Google News RSS search feed (`https://news.google.com/rss/search?q=<symbol> stock&hl=en-US&gl=US&ceid=US:en`) for each symbol and returns the articles as JSON, newest first.\n\n- Symbols are fetched in parallel. If one symbol's feed fails, that symbol gets an `error` and no articles; the others still return. If every feed fails, the request is a 502.\n- Each symbol is searched as `<SYMBOL> stock`, since a bare symbol such as `F` or `T` matches unrelated news.\n- Feeds are cached for about 5 minutes, so very recent articles can take a few minutes to appear.\n- `url` is a Google News link that redirects to the publisher. The same story can appear under several symbols; use `id` to de-duplicate.\n\nGoogle News RSS has no official API or SLA and may throttle or change without notice.",
+        "description": "Not an Alpaca endpoint: our service reads the Google News RSS search feed (`https://news.google.com/rss/search?q=<symbol> stock&hl=en-US&gl=US&ceid=US:en`) for each symbol and returns the articles as JSON, newest first.\n\n- Narrow the search with `when` (e.g. last day: `when=1d`) and `site` (one publisher: `site=reuters.com`); they apply to every symbol. `query` in the response shows the exact search sent.\n- Symbols are fetched in parallel. If one symbol's feed fails, that symbol gets an `error` and no articles; the others still return. If every feed fails, the request is a 502.\n- Each symbol is searched as `<SYMBOL> stock`, since a bare symbol such as `F` or `T` matches unrelated news.\n- Feeds are cached for about 5 minutes, so very recent articles can take a few minutes to appear.\n- `url` is a Google News link that redirects to the publisher. The same story can appear under several symbols; use `id` to de-duplicate.\n\nGoogle News RSS has no official API or SLA and may throttle or change without notice.",
         "parameters": [
           {
             "name": "symbols",
@@ -36,6 +36,27 @@
               "maximum": 50,
               "default": 10
             }
+          },
+          {
+            "name": "when",
+            "in": "query",
+            "required": false,
+            "description": "Only articles from the last N hours (`h`) or days (`d`), 1-999, e.g. `12h`, `1d`, `7d`. Sent to Google as `when:1d`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,2}[hdHD]$"
+            },
+            "example": "1d"
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "description": "Only articles from this publisher's domain (no scheme or path), e.g. `reuters.com`. Sent to Google as `site:reuters.com`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "reuters.com"
           }
         ],
         "responses": {
@@ -75,7 +96,7 @@
             }
           },
           "400": {
-            "description": "Invalid query: `symbols` missing, more than 10 symbols, an invalid symbol, or `limit` outside 1-50. `detail` says which.",
+            "description": "Invalid query: `symbols` missing, more than 10 symbols, an invalid symbol, `limit` outside 1-50, or an invalid `when`/`site`. `detail` says which.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -136,9 +157,215 @@
           }
         }
       }
+    },
+    "/api/v1/news/google/top": {
+      "get": {
+        "tags": [
+          "News"
+        ],
+        "operationId": "GoogleNewsTopStories",
+        "summary": "Top stories from Google News",
+        "description": "Not an Alpaca endpoint: Google News' overall top stories (the front page, `https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en`), newest first. General news, not only markets. Cached for about 5 minutes.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GoogleNewsFeedLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Top stories.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsFeedResponse"
+                },
+                "example": {
+                  "feed": "top",
+                  "articles": [
+                    {
+                      "title": "Senate Democrats pick Chuck Schumer to serve as majority leader",
+                      "url": "https://news.google.com/rss/articles/CBMiqgFBVV95cUxQVG1v?oc=5",
+                      "source": "NPR",
+                      "source_url": "https://www.npr.org",
+                      "published_at": "2026-12-01T17:10:00+00:00",
+                      "id": "CBMiqgFBVV95cUxQVG1v"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/GoogleNewsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/GoogleNewsUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/GoogleNewsInternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/GoogleNewsFeedUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/GoogleNewsAuthUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/news/google/topics/{topic}": {
+      "get": {
+        "tags": [
+          "News"
+        ],
+        "operationId": "GoogleNewsTopic",
+        "summary": "Section top stories from Google News",
+        "description": "Not an Alpaca endpoint: top stories of one Google News section (`https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en`), newest first. Use `business` for markets and economy news. Cached for about 5 minutes.",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "required": true,
+            "description": "Google News section (case-insensitive).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "business",
+                "world",
+                "nation",
+                "technology",
+                "entertainment",
+                "sports",
+                "science",
+                "health"
+              ]
+            },
+            "example": "business"
+          },
+          {
+            "$ref": "#/components/parameters/GoogleNewsFeedLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The section's top stories. `feed` is the topic in lower case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsFeedResponse"
+                },
+                "example": {
+                  "feed": "business",
+                  "articles": [
+                    {
+                      "title": "Stocks rally as chipmakers lead gains",
+                      "url": "https://news.google.com/rss/articles/CBMiTGh0dHBzOi8v?oc=5",
+                      "source": "Reuters",
+                      "source_url": "https://www.reuters.com",
+                      "published_at": "2026-12-01T16:52:00+00:00",
+                      "id": "CBMiTGh0dHBzOi8v"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/GoogleNewsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/GoogleNewsUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/GoogleNewsInternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/GoogleNewsFeedUnavailable"
+          },
+          "503": {
+            "$ref": "#/components/responses/GoogleNewsAuthUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
+    "parameters": {
+      "GoogleNewsFeedLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Maximum articles.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10
+        }
+      }
+    },
+    "responses": {
+      "GoogleNewsBadRequest": {
+        "description": "Invalid `limit` or unknown `topic`. `detail` says which.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "status": 400,
+              "detail": "topic must be one of: world, nation, business, technology, entertainment, sports, science, health.",
+              "errorCode": "bad_request"
+            }
+          }
+        }
+      },
+      "GoogleNewsUnauthorized": {
+        "description": "Missing or invalid bearer token (`unauthorized` / `invalid_token`).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "GoogleNewsInternalError": {
+        "description": "Unexpected error (`internal_error`).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "GoogleNewsFeedUnavailable": {
+        "description": "Google News could not be reached or returned an unreadable feed (`upstream_unavailable`). Retry later.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "status": 502,
+              "detail": "Google News is currently unavailable.",
+              "errorCode": "upstream_unavailable"
+            }
+          }
+        }
+      },
+      "GoogleNewsAuthUnavailable": {
+        "description": "The token could not be checked right now (`auth_service_unavailable`).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
       "GoogleNewsResponse": {
         "type": "object",
@@ -150,6 +377,26 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SymbolNews"
+            }
+          }
+        }
+      },
+      "NewsFeedResponse": {
+        "type": "object",
+        "required": [
+          "feed",
+          "articles"
+        ],
+        "properties": {
+          "feed": {
+            "type": "string",
+            "description": "Which feed: `top`, or the section in lower case (e.g. `business`).",
+            "example": "business"
+          },
+          "articles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsArticle"
             }
           }
         }
