@@ -56,6 +56,10 @@ namespace Infra
 
             new MarketDataLambdaStack(app, $"MarketDataLambdaStack-{env}", env, envVars, new StackProps { Env = stackEnv });
 
+            new MarketSearchLambdaStack(app, $"MarketSearchLambdaStack-{env}", env, envVars, new StackProps { Env = stackEnv });
+
+            new AssetSyncLambdaStack(app, $"AssetSyncLambdaStack-{env}", env, envVars, new StackProps { Env = stackEnv });
+
             app.Synth();
         }
     }

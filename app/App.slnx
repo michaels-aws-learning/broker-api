@@ -4,4 +4,8 @@
   <Project Path="Mallient.Common/Mallient.Common.csproj" />
   <Project Path="MarketDataLambda.Tests/MarketDataLambda.Tests.csproj" />
   <Project Path="MarketDataLambda/MarketDataLambda.csproj" />
+  <Project Path="AssetSyncLambda.Tests/AssetSyncLambda.Tests.csproj" />
+  <Project Path="AssetSyncLambda/AssetSyncLambda.csproj" />
+  <Project Path="MarketSearchLambda/MarketSearchLambda.csproj" />
+  <Project Path="MarketSearchLambda.Tests/MarketSearchLambda.Tests.csproj" />
 </Solution>
