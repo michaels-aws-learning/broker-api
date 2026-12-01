@@ -1,8 +1,31 @@
-// Builds our Market Data service's OpenAPI document from Alpaca's Market Data API spec.
-// Usage: dotnet run gen-market-data-openapi.cs -- <alpaca-market-data-spec.json> <output.json>
+// Builds our Market Data service's OpenAPI document from Alpaca's Market Data API spec, plus the endpoints our
+// service adds itself (market-data-own-endpoints.openapi.json, next to the output file).
+// Usage:
+//   dotnet run gen-market-data-openapi.cs -- <alpaca-market-data-spec.json> <output.json>
+//       Full regeneration from Alpaca's spec, then our own endpoints merged in.
+//   dotnet run gen-market-data-openapi.cs -- --own-endpoints-only <output.json>
+//       Re-applies only our own endpoints to an existing generated file (no Alpaca spec needed).
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+
+const string OwnEndpointsFile = "market-data-own-endpoints.openapi.json";
+
+// Relaxed escaping keeps <, >, ' and ` readable in descriptions (still valid JSON).
+var writeOptions = new JsonSerializerOptions
+{
+    WriteIndented = true,
+    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+};
+
+if (args.Length >= 2 && args[0] == "--own-endpoints-only")
+{
+    var existing = JsonNode.Parse(File.ReadAllText(args[1]))!.AsObject();
+    var merged = MergeOwnEndpoints(existing, OwnEndpointsPath(args[1]), replaceExisting: true, usedTags: null);
+    File.WriteAllText(args[1], existing.ToJsonString(writeOptions));
+    Console.WriteLine($"Merged {merged} own endpoint path(s) into {args[1]}");
+    return;
+}
 
 var spec = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 var sourceVersion = spec["info"]?["version"]?.GetValue<string>() ?? "unknown";
@@ -99,6 +122,9 @@ foreach (var (path, item) in spec["paths"]!.AsObject().ToList())
 }
 spec["paths"] = newPaths;
 
+// Our own endpoints, after Alpaca's (and before tag pruning, so the tags they use are kept).
+var ownPaths = MergeOwnEndpoints(spec, OwnEndpointsPath(args[1]), replaceExisting: false, usedTags);
+
 if (spec["tags"] is JsonArray tags)
 {
     foreach (var t in tags.ToList())
@@ -109,10 +135,54 @@ if (spec["tags"] is JsonArray tags)
 spec.Remove("x-readme");
 spec.Remove("webhooks");
 
-// Relaxed escaping keeps <, >, ' and ` readable in descriptions (still valid JSON).
-File.WriteAllText(args[1], spec.ToJsonString(new JsonSerializerOptions
+File.WriteAllText(args[1], spec.ToJsonString(writeOptions));
+Console.WriteLine($"Wrote {count} Alpaca operations + {ownPaths} own path(s), {newPaths.Count} paths, tags: {string.Join(", ", usedTags.Order())}");
+
+static string OwnEndpointsPath(string outputPath) =>
+    Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, OwnEndpointsFile);
+
+// Adds the fragment's paths, component schemas and tags to the spec. With replaceExisting false (full regeneration),
+// a path or schema that Alpaca's spec already has is an error rather than silently overwritten; with true (re-applying
+// to a generated file), the previously merged copies are replaced. Returns the number of paths merged.
+static int MergeOwnEndpoints(JsonObject spec, string fragmentPath, bool replaceExisting, HashSet<string>? usedTags)
 {
-    WriteIndented = true,
-    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-}));
-Console.WriteLine($"Wrote {count} operations, {newPaths.Count} paths, tags: {string.Join(", ", usedTags.Order())}");
+    if (!File.Exists(fragmentPath))
+        throw new FileNotFoundException($"Own endpoints fragment not found: {fragmentPath}");
+    var fragment = JsonNode.Parse(File.ReadAllText(fragmentPath))!.AsObject();
+
+    var paths = spec["paths"] as JsonObject ?? throw new InvalidOperationException("Spec has no paths.");
+    var ownPaths = fragment["paths"]?.AsObject() ?? new JsonObject();
+    foreach (var (path, item) in ownPaths)
+    {
+        if (paths.ContainsKey(path) && !replaceExisting)
+            throw new InvalidOperationException($"Own endpoint {path} collides with an Alpaca path.");
+        paths[path] = item!.DeepClone();
+
+        foreach (var op in item!.AsObject().Select(kv => kv.Value).OfType<JsonObject>())
+            foreach (var t in op["tags"]?.AsArray() ?? new JsonArray())
+                usedTags?.Add(t!.GetValue<string>());
+    }
+
+    var components = spec["components"] as JsonObject ?? new JsonObject();
+    spec["components"] = components;
+    var schemas = components["schemas"] as JsonObject ?? new JsonObject();
+    components["schemas"] = schemas;
+    foreach (var (name, schema) in fragment["components"]?["schemas"]?.AsObject() ?? new JsonObject())
+    {
+        if (schemas.ContainsKey(name) && !replaceExisting)
+            throw new InvalidOperationException($"Own schema {name} collides with an Alpaca schema.");
+        schemas[name] = schema!.DeepClone();
+    }
+
+    // Tags the fragment defines (e.g. a new group); existing tags such as "News" are reused as they are.
+    var tags = spec["tags"] as JsonArray ?? new JsonArray();
+    spec["tags"] = tags;
+    foreach (var tag in fragment["tags"]?.AsArray() ?? new JsonArray())
+    {
+        var name = tag?["name"]?.GetValue<string>();
+        if (name != null && !tags.Any(t => t?["name"]?.GetValue<string>() == name))
+            tags.Add(tag!.DeepClone());
+    }
+
+    return ownPaths.Count;
+}

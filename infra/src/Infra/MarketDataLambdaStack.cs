@@ -17,6 +17,23 @@ namespace Infra
         /// </summary>
         internal const string SecretName = "AlpacaClientCredentials";
 
+        /// <summary>
+        /// Google News RSS settings (the <c>GoogleNews</c> section of MarketDataLambda's appsettings.json, same defaults).
+        /// Set on the function as <c>GoogleNews__{Key}</c>, which overrides appsettings.json, so the deployed values are
+        /// visible in the Lambda console. Each can be overridden per deploy with CDK context <c>googleNews:{Key}</c>,
+        /// e.g. <c>--context googleNews:CacheMinutes=10</c>.
+        /// </summary>
+        internal static readonly IReadOnlyDictionary<string, string> GoogleNewsDefaults = new Dictionary<string, string>
+        {
+            ["BaseUrl"] = "https://news.google.com/rss/search",
+            ["QueryFormat"] = "{0} stock",
+            ["Language"] = "en-US",
+            ["Country"] = "US",
+            ["Edition"] = "US:en",
+            ["TimeoutSeconds"] = "10",
+            ["CacheMinutes"] = "5",
+        };
+
         internal MarketDataLambdaStack(Construct scope, string id, string envName, Dictionary<string, string> envVars, IStackProps props = null)
             : base(scope, id, envName, envVars, props)
         {
@@ -25,6 +42,11 @@ namespace Infra
             {
                 ["AlpacaMarketData__SecretName"] = SecretName,
             };
+            foreach (var (key, defaultValue) in GoogleNewsDefaults)
+            {
+                var value = Node.TryGetContext($"googleNews:{key}")?.ToString();
+                environment[$"GoogleNews__{key}"] = string.IsNullOrWhiteSpace(value) ? defaultValue : value.Trim();
+            }
 
             var lambda = new FunctionStack
             {

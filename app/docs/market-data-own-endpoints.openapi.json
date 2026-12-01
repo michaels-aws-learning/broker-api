@@ -1,0 +1,276 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Market Data API: own endpoints",
+    "version": "1.0.0",
+    "description": "Endpoints our Market Data service adds beyond the Alpaca proxy. A valid document on its own; gen-market-data-openapi.cs merges its paths, components.schemas and tags into market-data-api.openapi.json (openapi and info here are not copied). Edit here, not in the generated file."
+  },
+  "paths": {
+    "/api/v1/news/google": {
+      "get": {
+        "tags": [
+          "News"
+        ],
+        "operationId": "GoogleNews",
+        "summary": "News for symbols from Google News",
+        "description": "Not an Alpaca endpoint: our service reads the Google News RSS search feed (`https://news.google.com/rss/search?q=<symbol> stock&hl=en-US&gl=US&ceid=US:en`) for each symbol and returns the articles as JSON, newest first.\n\n- Symbols are fetched in parallel. If one symbol's feed fails, that symbol gets an `error` and no articles; the others still return. If every feed fails, the request is a 502.\n- Each symbol is searched as `<SYMBOL> stock`, since a bare symbol such as `F` or `T` matches unrelated news.\n- Feeds are cached for about 5 minutes, so very recent articles can take a few minutes to appear.\n- `url` is a Google News link that redirects to the publisher. The same story can appear under several symbols; use `id` to de-duplicate.\n\nGoogle News RSS has no official API or SLA and may throttle or change without notice.",
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "description": "Comma-separated symbols, at most 10. Case-insensitive; duplicates are ignored. Equities (`AAPL`, `BRK.B`) and crypto pairs (`BTC/USD`) are accepted.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "AAPL,MSFT"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum articles per symbol.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per requested symbol, in request order (upper-cased, duplicates removed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleNewsResponse"
+                },
+                "example": {
+                  "news": [
+                    {
+                      "symbol": "AAPL",
+                      "query": "AAPL stock",
+                      "articles": [
+                        {
+                          "title": "Apple Inc. : Bernstein maintains a Buy rating",
+                          "url": "https://news.google.com/rss/articles/CBMimwFBVV95cUxPTGJM?oc=5",
+                          "source": "marketscreener.com",
+                          "source_url": "https://www.marketscreener.com",
+                          "published_at": "2026-12-01T16:44:29+00:00",
+                          "id": "CBMimwFBVV95cUxPTGJM"
+                        }
+                      ],
+                      "error": null
+                    },
+                    {
+                      "symbol": "MSFT",
+                      "query": "MSFT stock",
+                      "articles": [],
+                      "error": "Google News is unavailable for this symbol right now."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query: `symbols` missing, more than 10 symbols, an invalid symbol, or `limit` outside 1-50. `detail` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "status": 400,
+                  "detail": "At most 10 symbols per request.",
+                  "errorCode": "bad_request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token (`unauthorized` / `invalid_token`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Google News failed for every requested symbol (`upstream_unavailable`). Retry later.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "status": 502,
+                  "detail": "Google News is currently unavailable.",
+                  "errorCode": "upstream_unavailable"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The token could not be checked right now (`auth_service_unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "GoogleNewsResponse": {
+        "type": "object",
+        "required": [
+          "news"
+        ],
+        "properties": {
+          "news": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SymbolNews"
+            }
+          }
+        }
+      },
+      "SymbolNews": {
+        "type": "object",
+        "description": "News for one symbol. When its feed could not be fetched, `articles` is empty and `error` is set.",
+        "required": [
+          "symbol",
+          "query",
+          "articles",
+          "error"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "example": "AAPL"
+          },
+          "query": {
+            "type": "string",
+            "description": "The search text sent to Google News.",
+            "example": "AAPL stock"
+          },
+          "articles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsArticle"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this symbol has no articles, or `null` when its feed was fetched."
+          }
+        }
+      },
+      "NewsArticle": {
+        "type": "object",
+        "required": [
+          "title",
+          "url",
+          "source",
+          "source_url",
+          "published_at",
+          "id"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Headline, without the \" - Publisher\" suffix Google appends."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Google News link; redirects to the publisher's article."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Publisher name."
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "Publisher's home page."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Publication time (UTC)."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Google's stable article id (the RSS guid), for de-duplicating across symbols."
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "Error response (RFC 9457 problem details) for our own endpoints. Branch on `errorCode`.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "traceId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "tags": []
+}

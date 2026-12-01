@@ -64,6 +64,14 @@ Alpaca's parameters, response schemas and examples, `/api` paths, and bearer aut
   cd docs && dotnet run gen-market-data-openapi.cs -- ../market-data-api.json market-data-api.openapi.json
   ```
   Then update `MarketDataLambda.Tests/MarketDataApiOperations.txt` and the controllers for any new operations.
+* **Our own endpoints** (not Alpaca's, e.g. `GET /api/v1/news/google`) are documented in
+  `docs/market-data-own-endpoints.openapi.json` (paths, schemas, tags) and merged in by the generator on every full
+  regeneration. After editing that file, re-apply it without downloading Alpaca's spec:
+  ```
+  cd docs && dotnet run gen-market-data-openapi.cs -- --own-endpoints-only market-data-api.openapi.json
+  ```
+  Never edit `market-data-api.openapi.json` by hand. `GoogleNewsOpenApiTests` fail if the documented parameters,
+  limits or response fields drift from the controller and models.
 
 ### Configuration (`AlpacaMarketData` section)
 
@@ -96,3 +104,19 @@ aws secretsmanager create-secret --name AlpacaMarketDataCredentials \
 The API is deployed with `image/*` as a binary media type. API Gateway only returns the image as binary
 when the request's `Accept` header matches, so fetch logos with `Accept: image/png` (or `image/*`).
 Because the route needs a bearer token, use `fetch` + `URL.createObjectURL(blob)` rather than a bare `<img src>`.
+
+### Configuration (`GoogleNews` section)
+
+Used by `GET /api/v1/news/google`. Defaults are in `appsettings.json`. The CDK stack (`MarketDataLambdaStack`) also sets
+each one on the function as `GoogleNews__<Key>`, which overrides `appsettings.json`, so the deployed values show in the
+Lambda console. Override one per deploy with CDK context, e.g. `--context googleNews:CacheMinutes=10`.
+
+| Key | Default | Notes |
+|---|---|---|
+| `BaseUrl` | `https://news.google.com/rss/search` | RSS search endpoint |
+| `QueryFormat` | `{0} stock` | Search text per symbol; `{0}` is the symbol |
+| `Language` | `en-US` | `hl` |
+| `Country` | `US` | `gl` |
+| `Edition` | `US:en` | `ceid` |
+| `TimeoutSeconds` | `10` | Per feed request |
+| `CacheMinutes` | `5` | Per-symbol feed cache in each Lambda container; `0` disables |
